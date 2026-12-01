@@ -3,13 +3,10 @@
     <AdminFilterCard aria-label="경기 검색 조건">
       <div class="field-group featured-date-field">
         <label for="featured-date">경기 시작일</label>
-        <BaseInput id="featured-date" v-model="searchDate" type="date" />
+        <BaseInput id="featured-date" v-model="searchDate" type="date" @change="searchSelectedDate" />
       </div>
       <template #actions>
-        <BaseButton variant="primary" size="md" :disabled="matchesLoading" @click="applySearch">
-          {{ matchesLoading ? '검색 중' : '검색' }}
-        </BaseButton>
-        <BaseButton variant="success" size="md" @click="openRegisterModal">
+        <BaseButton variant="success" size="md" :disabled="registering" @click="openRegisterModal">
           + 경기 등록
         </BaseButton>
       </template>
@@ -19,6 +16,11 @@
       <template #summary>
         <strong>{{ formattedAppliedDate }}</strong>
         <span>등록 경기 {{ visibleFeaturedMatches.length }}건</span>
+      </template>
+      <template #toolbar-actions>
+        <BaseButton v-if="listError" variant="outline" size="sm" @click="applySearch()">
+          다시 조회
+        </BaseButton>
       </template>
 
       <table>
@@ -267,6 +269,7 @@ const selectedMatchIds = ref([])
 const listError = ref('')
 const toastMessage = ref('')
 const toastType = ref('success')
+let latestMatchRequest = 0
 let toastTimer
 
 const visibleFeaturedMatches = computed(() => featuredMatches.value)
@@ -290,24 +293,35 @@ function formatTime(dateTime) {
   return dateTime?.slice(11, 16) || '-'
 }
 
-async function applySearch() {
+function searchSelectedDate() {
   if (!searchDate.value) {
     showToast('조회할 날짜를 선택해 주세요.', 'error')
     return
   }
 
+  applySearch(searchDate.value)
+}
+
+async function applySearch(date = appliedDate.value, fallbackError = '등록 경기 조회에 실패했습니다.') {
+  const requestId = ++latestMatchRequest
+  appliedDate.value = date
+  featuredMatches.value = []
   matchesLoading.value = true
   listError.value = ''
   try {
-    const response = await getFeaturedMatches(toApiDate(searchDate.value))
+    const response = await getFeaturedMatches(toApiDate(date))
+    if (requestId !== latestMatchRequest) return
+
     applyFeaturedMatchesResponse(response)
-    appliedDate.value = searchDate.value
   } catch (error) {
-    featuredMatches.value = []
-    listError.value = apiErrorMessage(error, '등록 경기 조회에 실패했습니다.')
+    if (requestId !== latestMatchRequest) return
+
+    listError.value = apiErrorMessage(error, fallbackError)
+    return false
   } finally {
-    matchesLoading.value = false
+    if (requestId === latestMatchRequest) matchesLoading.value = false
   }
+  return true
 }
 
 function typeMatches(match) {
@@ -334,14 +348,16 @@ async function moveMatch(match, direction) {
 
   ;[reordered[currentIndex], reordered[targetIndex]] = [reordered[targetIndex], reordered[currentIndex]]
 
+  const date = appliedDate.value
+  const requestId = latestMatchRequest
   orderSaving.value = true
   try {
     const response = await updateFeaturedMatchesOrder({
-      displayDate: toApiDate(appliedDate.value),
+      displayDate: toApiDate(date),
       type: toApiType(match.featuredType),
       featuredMatchIds: reordered.map((item) => item.featuredMatchId),
     })
-    applyFeaturedMatchesResponse(response)
+    await updateListAfterMutation(response, date, requestId)
     showToast(`${featuredTypeLabel(match.featuredType)} 노출 순서를 변경했습니다.`)
   } catch (error) {
     showToast(apiErrorMessage(error, '노출 순서 변경에 실패했습니다.'), 'error')
@@ -354,6 +370,8 @@ const requestConfirmation = useAdminConfirm()
 
 async function removeMatch(match, event) {
   if (deletingId.value !== null) return
+  const date = appliedDate.value
+  const requestId = latestMatchRequest
   if (!await requestConfirmation({
     title: '노출 경기 설정 삭제',
     message: `${match.homeTeam} vs ${match.awayTeam} 경기의 ${featuredTypeLabel(match.featuredType)} 설정을 삭제할까요?`,
@@ -364,13 +382,24 @@ async function removeMatch(match, event) {
   deletingId.value = match.featuredMatchId
   try {
     const response = await deleteFeaturedMatch(match.featuredMatchId)
-    applyFeaturedMatchesResponse(response)
+    await updateListAfterMutation(response, date, requestId)
     showToast(`${match.homeTeam} vs ${match.awayTeam} 경기 설정을 삭제했습니다.`)
   } catch (error) {
     showToast(apiErrorMessage(error, '경기 설정 삭제에 실패했습니다.'), 'error')
   } finally {
     deletingId.value = null
   }
+}
+
+function updateListAfterMutation(response, date, requestId) {
+  if (date !== appliedDate.value) return
+
+  if (requestId === latestMatchRequest) {
+    applyFeaturedMatchesResponse(response)
+    return
+  }
+
+  return applySearch(date)
 }
 
 function openRegisterModal() {
@@ -418,12 +447,14 @@ async function registerSelectedMatches() {
   if (selectedMatchIds.value.length === 0) return
 
   const registeredCount = selectedMatchIds.value.length
+  const type = registerType.value
+  const date = registerDate.value || appliedDate.value
   registering.value = true
 
   try {
     await createFeaturedMatches({
       matchIds: selectedMatchIds.value,
-      type: toApiType(registerType.value),
+      type: toApiType(type),
     })
   } catch (error) {
     showToast(apiErrorMessage(error, '선택 경기 등록에 실패했습니다.'), 'error')
@@ -431,21 +462,15 @@ async function registerSelectedMatches() {
     return
   }
 
-  searchDate.value = registerDate.value
+  searchDate.value = date
   registerModalOpen.value = false
-  listError.value = ''
-
-  try {
-    const response = await getFeaturedMatches(toApiDate(registerDate.value))
-    applyFeaturedMatchesResponse(response)
-    appliedDate.value = registerDate.value
-    showToast(`${registeredCount}개 경기를 ${featuredTypeLabel(registerType.value)}로 등록했습니다.`)
-  } catch (error) {
-    listError.value = apiErrorMessage(error, '등록은 완료되었지만 최신 목록 조회에 실패했습니다.')
+  const refreshed = await applySearch(date, '등록은 완료되었지만 최신 목록 조회에 실패했습니다.')
+  if (refreshed === false) {
     showToast(`${listError.value} 다시 조회해 주세요.`, 'error')
-  } finally {
-    registering.value = false
+  } else {
+    showToast(`${registeredCount}개 경기를 ${featuredTypeLabel(type)}로 등록했습니다.`)
   }
+  registering.value = false
 }
 
 function applyFeaturedMatchesResponse(response) {
@@ -515,7 +540,7 @@ function showToast(message, type = 'success') {
   toastTimer = window.setTimeout(() => { toastMessage.value = '' }, 3200)
 }
 
-onMounted(applySearch)
+onMounted(() => applySearch())
 </script>
 
 <style scoped>
