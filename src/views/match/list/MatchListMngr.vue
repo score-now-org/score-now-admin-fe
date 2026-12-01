@@ -91,10 +91,12 @@
         </div>
 
         <div class="field-group filter-date">
-          <label class="filter-label">날짜</label>
+          <label class="filter-label" for="match-search-date">날짜</label>
           <BaseInput
+            id="match-search-date"
             v-model="searchForm.matchDate"
             type="date"
+            @change="searchSelectedDate"
           />
         </div>
       </div>
@@ -475,6 +477,7 @@ const matchListError = ref('')
 const leagueDropdownOpen = ref(false)
 const activeLeagueOptionIndex = ref(-1)
 const leagueSearchError = ref('')
+let latestMatchRequest = 0
 
 const defaultSearchForm = () => ({
   sport: '',
@@ -556,6 +559,10 @@ watch(pageSize, async () => {
   page.value = 1
   await fetchMatches()
 })
+
+function searchSelectedDate() {
+  if (searchForm.value.matchDate) doSearch()
+}
 
 async function doSearch() {
   if (!validateLeagueSelection()) return
@@ -645,12 +652,15 @@ async function loadSearchOptions() {
 }
 
 async function fetchMatches() {
+  const requestId = ++latestMatchRequest
   matchesLoading.value = true
   matchListError.value = ''
   matches.value = []
 
   try {
     const result = await getAdminMatches(buildMatchSearchParams())
+    if (requestId !== latestMatchRequest) return
+
     const content = ensureArray(result?.content)
 
     matches.value = content.map(mapMatchResponse)
@@ -661,13 +671,15 @@ async function fetchMatches() {
       page.value = Number(result.number) + 1
     }
   } catch (error) {
+    if (requestId !== latestMatchRequest) return
+
     console.error('경기 목록 조회에 실패했습니다.', error)
     matches.value = []
     totalMatches.value = 0
     totalPages.value = 1
     matchListError.value = '경기 목록 조회에 실패했습니다.'
   } finally {
-    matchesLoading.value = false
+    if (requestId === latestMatchRequest) matchesLoading.value = false
   }
 }
 

@@ -1,12 +1,6 @@
 
 <template>
   <AdminListPage title="선수 관리">
-    <template #header-actions>
-      <BaseButton variant="success" size="md" @click="openCreateModal">
-        + 선수 등록
-      </BaseButton>
-    </template>
-
     <!-- 선수 검색 -->
     <AdminFilterCard aria-label="선수 검색 조건">
       <!-- 종목 선택 -->
@@ -79,6 +73,9 @@
           @click="searchPlayers"
         >
           검색
+        </BaseButton>
+        <BaseButton variant="success" size="md" @click="openCreateModal">
+          + 선수 등록
         </BaseButton>
       </template>
     </AdminFilterCard>

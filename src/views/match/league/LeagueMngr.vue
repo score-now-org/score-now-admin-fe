@@ -1,16 +1,8 @@
 <template>
   <AdminListPage title="리그 관리">
-    <template #header-actions>
+    <template v-if="activeTab !== 'leagues'" #header-actions>
       <BaseButton
-        v-if="activeTab === 'leagues'"
-        variant="success"
-        size="md"
-        @click="openCreateLeagueModal"
-      >
-        + 리그 등록
-      </BaseButton>
-      <BaseButton
-        v-else-if="activeTab === 'seasons'"
+        v-if="activeTab === 'seasons'"
         variant="success"
         size="md"
         @click="openCreateSeasonModal"
@@ -66,7 +58,10 @@
 
         <template #actions>
           <BaseButton variant="primary" size="md" :disabled="leagueLoading" @click="fetchLeagues">
-            {{ leagueLoading ? '검색중' : '검색' }}
+            {{ leagueLoading ? '검색 중' : '검색' }}
+          </BaseButton>
+          <BaseButton variant="success" size="md" @click="openCreateLeagueModal">
+            + 리그 등록
           </BaseButton>
         </template>
       </AdminFilterCard>
