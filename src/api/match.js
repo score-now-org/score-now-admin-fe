@@ -114,6 +114,10 @@ export const getMatchCommentaries = async (matchId) => {
   return response.data?.data ?? response.data;
 };
 
+export const deleteMatchCommentary = async (matchId, commentaryId) => {
+  await client.delete(`/api/v1/admin/matches/${matchId}/commentaries/${encodeURIComponent(commentaryId)}`);
+};
+
 // 경기 등록 API
 export const createAdminMatch = async (payload) => {
   const response = await client.post('/api/v1/admin/matches', payload);

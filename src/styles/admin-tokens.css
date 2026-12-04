@@ -51,6 +51,7 @@
   --admin-control-padding-inline: 10px;
   --admin-control-radius: 6px;
   --admin-toast-radius: 8px;
+  --admin-broadcast-modal-width: 1240px;
 
   /* Admin effects */
   --admin-focus-ring: 0 0 0 3px rgb(28 103 255 / 8%);

@@ -1,26 +1,24 @@
 <template>
-  <aside ref="panel" class="broadcast-panel" role="dialog" aria-labelledby="baseball-panel-title" tabindex="-1" @keydown.esc.stop="closePanel">
-    <header class="panel-header">
-      <div class="heading-copy">
-        <p class="panel-kicker">{{ matchLeague }}</p>
-        <h3 id="baseball-panel-title" class="panel-title">{{ awayTeamName }} vs {{ homeTeamName }}</h3>
-      </div>
-      <div class="panel-header-actions">
-        <BaseButton variant="outline" size="sm" disabled title="채팅 기능은 준비 중입니다.">채팅 보기</BaseButton>
-        <BaseButton variant="outline" size="sm" :disabled="panelBusy" @click="refreshMatch">{{ busy === 'load' ? '조회 중…' : '새로고침' }}</BaseButton>
-        <button class="panel-close" type="button" :disabled="panelBusy" aria-label="야구 중계 패널 닫기" @click="closePanel">×</button>
-      </div>
-    </header>
-    <!-- <p class="feedback" role="status" aria-live="polite">{{ busy ? (busy === 'load' ? '중계 정보를 불러오는 중입니다.' : '변경 사항을 저장하는 중입니다.') : feedback }}</p> -->
+  <MatchBroadcastModal
+    :title="`${awayTeamName} vs ${homeTeamName}`"
+    :league="matchLeague"
+    :return-focus="returnFocus"
+    :busy="panelBusy"
+    :refreshing="busy === 'load'"
+    @close="closePanel"
+    @refresh="refreshMatch"
+  >
+    <p v-if="!loaded && busy === 'load'" role="status">중계 정보를 불러오는 중입니다.</p>
+    <p class="sr-only" role="status">{{ feedback }}</p>
     <div v-if="errorMessage" class="panel-error" role="alert">
       {{ errorMessage }}
       <BaseButton v-if="!loaded" variant="outline" size="sm" :disabled="panelBusy" @click="fetchDetail">다시 시도</BaseButton>
     </div>
     <fieldset class="panel-body" :disabled="panelBusy || !loaded" :aria-busy="panelBusy">
       <legend class="sr-only">야구 중계 편집</legend>
-      <section class="work-section" aria-labelledby="detail-toggle-title">
+      <section class="work-section detail-toggle" aria-labelledby="detail-toggle-title">
         <div class="section-head">
-          <div>
+          <div class="inline-section-copy">
             <h4 id="detail-toggle-title" class="section-title">상세 중계</h4>
             <p class="section-desc">카운트, 주자, 투수·타자 편집 영역의 표시를 설정합니다.</p>
           </div>
@@ -31,101 +29,102 @@
           </label>
         </div>
       </section>
-      <form class="work-section" @submit.prevent="saveSchedule">
-        <div class="section-head">
-          <div>
-            <h4 class="section-title">경기 예정 시각</h4>
-            <p class="section-desc">경기 시작 예정 일자와 시각을 관리합니다.</p>
-          </div>
+      <div class="baseball-main">
+        <div class="baseball-progress">
+          <form class="work-section" @submit.prevent="saveSchedule">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">경기 예정 시각</h4>
+              </div>
+            </div>
+            <div class="time-grid">
+              <label class="field">
+                <span>경기 시작 예정일자</span>
+                <BaseInput v-model="schedule.date" type="date" required />
+              </label>
+              <label class="field">
+                <span>경기 시작 예정시각</span>
+                <BaseInput v-model="schedule.time" type="time" required />
+              </label>
+            </div>
+            <div class="action-row">
+              <BaseButton type="submit" size="sm">예정 시각 저장</BaseButton>
+            </div>
+          </form>
+          <form class="work-section" @submit.prevent="saveStatus">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">경기 상태</h4>
+              </div>
+              <BaseBadge :variant="savedProgress.statusCode === 'IN_PLAY' ? 'green' : 'gray'">{{ statusLabel(savedProgress.statusCode) }}</BaseBadge>
+            </div>
+            <div class="status-editor">
+              <label class="field">
+                <span>변경할 경기 상태</span>
+                <BaseSelect v-model="progress.statusCode" required>
+                  <option value="" disabled>경기 상태 선택</option>
+                  <option v-for="status in statuses" :key="status.value" :value="status.value">{{ status.label }}</option>
+                </BaseSelect>
+              </label>
+            </div>
+            <div class="action-row">
+              <BaseButton type="submit" size="sm">경기 상태 저장</BaseButton>
+            </div>
+          </form>
+          <form class="work-section" @submit.prevent="saveProgress">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">현재 이닝</h4>
+              </div>
+              <BaseBadge variant="blue">{{ currentInningLabel }}</BaseBadge>
+            </div>
+            <label class="field">
+              <span>변경할 이닝</span>
+              <BaseSelect v-model="selectedHalfInning" required>
+                <option value="" disabled>이닝 선택</option>
+                <option v-for="option in halfInningOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </BaseSelect>
+            </label>
+            <div class="action-row">
+              <BaseButton type="submit" size="sm">이닝 저장</BaseButton>
+            </div>
+            <p class="section-desc inning-reset-hint">초·말 또는 이닝 변경 시 B/S/O 초기화</p>
+          </form>
         </div>
-        <div class="time-grid">
-          <label class="field">
-            <span>경기 시작 예정일자</span>
-            <BaseInput v-model="schedule.date" type="date" required />
-          </label>
-          <label class="field">
-            <span>경기 시작 예정시각</span>
-            <BaseInput v-model="schedule.time" type="time" required />
-          </label>
-        </div>
-        <div class="action-row">
-          <BaseButton type="submit" size="sm">예정 시각 저장</BaseButton>
-        </div>
-      </form>
-      <form class="work-section" @submit.prevent="saveStatus">
-        <div class="section-head">
-          <div>
-            <h4 class="section-title">경기 상태</h4>
-            <p class="section-desc">경기의 진행 상태를 별도로 변경합니다.</p>
-          </div>
-          <BaseBadge :variant="savedProgress.statusCode === 'IN_PLAY' ? 'green' : 'gray'">{{ statusLabel(savedProgress.statusCode) }}</BaseBadge>
-        </div>
-        <div class="status-editor">
-          <label class="field">
-            <span>변경할 경기 상태</span>
-            <BaseSelect v-model="progress.statusCode" required>
-              <option value="" disabled>경기 상태 선택</option>
-              <option v-for="status in statuses" :key="status.value" :value="status.value">{{ status.label }}</option>
-            </BaseSelect>
-          </label>
-        </div>
-        <div class="action-row">
-          <BaseButton type="submit" size="sm">경기 상태 저장</BaseButton>
-        </div>
-      </form>
-      <form class="work-section" @submit.prevent="saveProgress">
-        <div class="section-head">
-          <div>
-            <h4 class="section-title">현재 이닝</h4>
-            <p class="section-desc">이닝 또는 초·말을 변경하면 볼·스트라이크·아웃이 모두 0으로 초기화됩니다.</p>
-          </div>
-          <BaseBadge variant="blue">{{ currentInningLabel }}</BaseBadge>
-        </div>
-        <label class="field">
-          <span>변경할 이닝</span>
-          <BaseSelect v-model="selectedHalfInning" required>
-            <option value="" disabled>이닝 선택</option>
-            <option v-for="option in halfInningOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </BaseSelect>
-        </label>
-        <div class="action-row">
-          <BaseButton type="submit" size="sm">이닝 저장</BaseButton>
-        </div>
-      </form>
+        <MatchCommentarySection
+          ref="commentarySection"
+          :match-id="match?.id"
+          :current-comment="currentCommentary"
+          :load-current-comment="loadCurrentComment"
+          @current-change="currentCommentary = $event"
+          @dirty-change="commentaryDirty = $event"
+          @busy-change="commentaryBusy = $event"
+          @modal-change="commentaryModalOpen = $event"
+        />
+      </div>
       <form class="work-section" @submit.prevent="saveScores">
         <div class="section-head">
-          <div>
+          <div class="inline-section-copy">
             <h4 class="section-title">이닝별 점수</h4>
             <p class="section-desc">1–20이닝의 점수를 편집합니다. 빈칸은 미입력, 0은 무득점입니다.</p>
           </div>
+          <p class="saved-score">저장된 총점 · 원정 {{ savedTotals.awayScore ?? '–' }} / 홈 {{ savedTotals.homeScore ?? '–' }}</p>
         </div>
-        <div class="score-overview" aria-label="현재 경기 요약">
-          <div class="summary-team">
-            <span>원정 · 선공</span>
-            <strong>{{ awayTeamName }}</strong>
-          </div>
-          <div class="summary-score">
-            <b>{{ savedTotals.awayScore ?? '–' }}</b>
-            <span>:</span>
-            <b>{{ savedTotals.homeScore ?? '–' }}</b>
-          </div>
-          <div class="summary-team">
-            <span>홈 · 후공</span>
-            <strong>{{ homeTeamName }}</strong>
-          </div>
-        </div>
-        <div class="score-table-scroll" role="region" aria-label="이닝별 점수 편집, 가로 스크롤 가능" tabindex="0">
-          <table class="score-table">
+        <div ref="scoreTables" class="score-tables" :style="scoreTableColumns">
+          <table v-for="innings in inningGroups" :key="innings[0]" class="score-table">
+            <caption :class="{ 'sr-only': inningGroups.length === 1 }">
+              이닝별 점수 {{ innings[0] }}–{{ innings.at(-1) }}회
+            </caption>
             <colgroup>
               <col class="team-column" />
               <col class="total-column" />
-              <col v-for="inning in 20" :key="inning" class="inning-column" />
+              <col v-for="inning in innings" :key="inning" />
             </colgroup>
             <thead>
               <tr>
                 <th scope="col" class="team-cell">팀</th>
                 <th scope="col" class="total-cell">R</th>
-                <th v-for="inning in 20" :key="inning" scope="col" :class="{ current: inning === Number(savedProgress.currentInningNumber) }" :aria-current="inning === Number(savedProgress.currentInningNumber) ? 'true' : undefined">
+                <th v-for="inning in innings" :key="inning" scope="col" :class="{ current: inning === Number(savedProgress.currentInningNumber) }" :aria-current="inning === Number(savedProgress.currentInningNumber) ? 'true' : undefined">
                   {{ inning }}
                   <span v-if="inning === Number(savedProgress.currentInningNumber)" class="sr-only">(현재 이닝)</span>
                 </th>
@@ -138,7 +137,7 @@
                   <strong :title="team.name">{{ team.name }}</strong>
                 </th>
                 <td class="total-cell">{{ total(team.side, inningScores) }}</td>
-                <td v-for="inning in 20" :key="inning" :class="{ current: inning === Number(savedProgress.currentInningNumber) }">
+                <td v-for="inning in innings" :key="inning" :class="{ current: inning === Number(savedProgress.currentInningNumber) }">
                   <input v-model="inningScores[inning - 1][team.scoreField]" class="number-input score-input" type="number" min="0" step="1" placeholder="–" :aria-label="`${team.name} ${inning}회 점수`" />
                 </td>
               </tr>
@@ -151,7 +150,7 @@
       </form>
       <form class="work-section" @submit.prevent="saveStatistics">
         <div class="section-head">
-          <div>
+          <div class="inline-section-copy">
             <h4 class="section-title">팀별 H / E / B</h4>
             <p class="section-desc">각 팀의 안타, 실책, 사사구 수치를 수동으로 보정합니다.</p>
           </div>
@@ -164,7 +163,7 @@
         </div>
         <div v-for="team in teams" :key="team.side" class="stats-grid">
           <strong class="stats-team">
-            {{ team.name }}
+            <span :title="team.name">{{ team.name }}</span>
             <small>{{ team.side === 'away' ? '원정' : '홈' }}</small>
           </strong>
           <input
@@ -183,123 +182,117 @@
           <BaseButton type="submit" size="sm">H/E/B 저장</BaseButton>
         </div>
       </form>
-      <MatchCommentarySection
-        ref="commentarySection"
-        :match-id="match?.id"
-        :current-comment="currentCommentary"
-        @saved="currentCommentary = $event"
-        @dirty-change="commentaryDirty = $event"
-        @busy-change="commentaryBusy = $event"
-        @modal-change="commentaryModalOpen = $event"
-      />
       <div v-if="detailedBroadcastEnabled && !detailsReady" class="detail-load-error" role="alert">
         상세 정보를 불러오지 못했습니다. 다시 조회한 뒤 편집할 수 있습니다.
         <BaseButton variant="outline" size="sm" @click="retryDetailed">상세 다시 조회</BaseButton>
       </div>
       <fieldset v-show="detailedBroadcastEnabled" id="baseball-detail-editors" class="detail-editors" :disabled="!detailsReady">
         <legend class="sr-only">상세 중계 편집</legend>
-        <form class="work-section" @submit.prevent="saveCounts">
-          <div class="section-head">
-            <div>
-              <h4 class="section-title">볼 · 스트라이크 · 아웃</h4>
-              <p class="section-desc">램프를 눌러 카운트를 조정합니다. 초기화 버튼은 볼·스트라이크만 0으로 변경하고 아웃은 유지합니다.</p>
-            </div>
-          </div>
-          <div class="count-board">
-            <div v-for="item in countFields" :key="item.key" class="count-row" role="group" :aria-label="`${item.label} 카운트`" :style="{ '--lamp-color': item.color }">
-              <div class="count-label">
-                <strong>{{ item.code }}</strong>
-                <span>{{ item.label }}</span>
+        <div class="detail-grid">
+          <form class="work-section" @submit.prevent="saveCounts">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">볼 · 스트라이크 · 아웃</h4>
+                <p class="section-desc">램프를 눌러 카운트를 조정합니다. 초기화 버튼은 볼·스트라이크만 0으로 변경하고 아웃은 유지합니다.</p>
               </div>
-              <div class="count-lamps">
-                <button v-for="value in item.max" :key="value" type="button" class="count-lamp" :class="{ lit: counts[item.key] >= value }" :aria-label="`${item.label} ${value}번째 램프`" :aria-pressed="counts[item.key] >= value" @click="toggleCount(item.key, value)">
-                  <span class="lamp-core" aria-hidden="true">
-                  </span>
-                </button>
-              </div>
-              <output class="count-value" :aria-label="`${item.label} 현재 카운트`">{{ counts[item.key] ?? '–' }}</output>
             </div>
-          </div>
-          <div class="action-row">
-            <BaseButton type="submit" size="sm">카운트 저장</BaseButton>
-            <BaseButton type="button" variant="outline" size="sm" @click="resetPitchCounts">카운트 초기화</BaseButton>
-          </div>
-        </form>
-        <form class="work-section" @submit.prevent="saveBases">
-          <div class="section-head">
-            <div>
-              <h4 class="section-title">베이스별 주자</h4>
-              <p class="section-desc">베이스를 누르면 빨간색으로 진루를 표시합니다. 주자명은 선택 입력입니다.</p>
-            </div>
-          </div>
-          <div class="runner-editor">
-            <div class="base-diamond" role="group" aria-label="야구 베이스 배치">
-              <svg class="base-path" viewBox="0 0 240 240" aria-hidden="true">
-                <path d="M120 34 L206 120 L120 206 L34 120 Z" />
-              </svg>
-              <button v-for="(base, index) in baseStates" :key="index" type="button" class="base-marker" :class="[`base-${index + 1}`, { occupied: base.runnerOnBase }]" :aria-label="`${index + 1}루 주자 유무`" :aria-pressed="base.runnerOnBase" :aria-controls="`baseball-runner-${index + 1}`" @click="toggleBase(index)">
-                <span>{{ index + 1 }}루</span>
-              </button>
-              <div class="home-marker">
-                <span>홈</span>
-              </div>
-              <span class="diamond-caption">{{ occupiedBases }}명 진루</span>
-            </div>
-            <div class="runner-fields">
-              <div v-for="(base, index) in baseStates" :key="index" class="runner-field">
-                <div class="runner-label">
-                  <label :for="`baseball-runner-${index + 1}`">{{ index + 1 }}루 주자명</label>
-                  <span :class="{ occupied: base.runnerOnBase }">{{ base.runnerOnBase ? '진루' : '비어 있음' }}</span>
+            <div class="count-board">
+              <div v-for="item in countFields" :key="item.key" class="count-row" role="group" :aria-label="`${item.label} 카운트`" :style="{ '--lamp-color': item.color }">
+                <div class="count-label">
+                  <strong>{{ item.code }}</strong>
+                  <span>{{ item.label }}</span>
                 </div>
-                <BaseInput :id="`baseball-runner-${index + 1}`" v-model="base.runnerName" :disabled="!base.runnerOnBase" :placeholder="base.runnerOnBase ? '주자명 (선택)' : '베이스를 눌러 진루 표시'" />
+                <div class="count-lamps">
+                  <button v-for="value in item.max" :key="value" type="button" class="count-lamp" :class="{ lit: counts[item.key] >= value }" :aria-label="`${item.label} ${value}번째 램프`" :aria-pressed="counts[item.key] >= value" @click="toggleCount(item.key, value)">
+                    <span class="lamp-core" aria-hidden="true">
+                    </span>
+                  </button>
+                </div>
+                <output class="count-value" :aria-label="`${item.label} 현재 카운트`">{{ counts[item.key] ?? '–' }}</output>
               </div>
             </div>
-          </div>
-          <div class="action-row">
-            <BaseButton type="submit" size="sm">주자 정보 저장</BaseButton>
-          </div>
-        </form>
-        <section class="work-section">
-          <div class="section-head">
-            <div>
-              <h4 class="section-title">현재 투수 · 타자</h4>
-              <p class="section-desc">현재 투수와 타자의 이름을 직접 입력합니다.</p>
+            <div class="action-row">
+              <BaseButton type="submit" size="sm">카운트 저장</BaseButton>
+              <BaseButton type="button" variant="outline" size="sm" @click="resetPitchCounts">카운트 초기화</BaseButton>
             </div>
-          </div>
-          <div class="player-grid">
-            <form class="player-form" @submit.prevent="savePitcher">
-              <label class="field">
-                <span>투수 · {{ pitcherTeam }}</span>
-                <BaseInput v-model="pitcher" placeholder="현재 투수명" />
-              </label>
-              <div class="action-row">
-                <BaseButton type="submit" size="sm">투수 저장</BaseButton>
+          </form>
+          <form class="work-section" @submit.prevent="saveBases">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">베이스별 주자</h4>
+                <p class="section-desc">베이스를 누르면 빨간색으로 진루를 표시합니다. 주자명은 선택 입력입니다.</p>
               </div>
-            </form>
-            <form class="player-form" @submit.prevent="saveBatter">
-              <label class="field">
-                <span>타자 · {{ batterTeam }}</span>
-                <BaseInput v-model="batter" placeholder="현재 타자명" />
-              </label>
-              <div class="action-row">
-                <BaseButton type="submit" size="sm">타자 저장</BaseButton>
+            </div>
+            <div class="runner-editor">
+              <div class="base-diamond" role="group" aria-label="야구 베이스 배치">
+                <svg class="base-path" viewBox="0 0 240 240" aria-hidden="true">
+                  <path d="M120 34 L206 120 L120 206 L34 120 Z" />
+                </svg>
+                <button v-for="(base, index) in baseStates" :key="index" type="button" class="base-marker" :class="[`base-${index + 1}`, { occupied: base.runnerOnBase }]" :aria-label="`${index + 1}루 주자 유무`" :aria-pressed="base.runnerOnBase" :aria-controls="`baseball-runner-${index + 1}`" @click="toggleBase(index)">
+                  <span>{{ index + 1 }}루</span>
+                </button>
+                <div class="home-marker">
+                  <span>홈</span>
+                </div>
+                <span class="diamond-caption">{{ occupiedBases }}명 진루</span>
               </div>
-            </form>
-          </div>
-        </section>
+              <div class="runner-fields">
+                <div v-for="(base, index) in baseStates" :key="index" class="runner-field">
+                  <div class="runner-label">
+                    <label :for="`baseball-runner-${index + 1}`">{{ index + 1 }}루 주자명</label>
+                    <span :class="{ occupied: base.runnerOnBase }">{{ base.runnerOnBase ? '진루' : '비어 있음' }}</span>
+                  </div>
+                  <BaseInput :id="`baseball-runner-${index + 1}`" v-model="base.runnerName" :disabled="!base.runnerOnBase" :placeholder="base.runnerOnBase ? '주자명 (선택)' : '베이스를 눌러 진루 표시'" />
+                </div>
+              </div>
+            </div>
+            <div class="action-row">
+              <BaseButton type="submit" size="sm">주자 정보 저장</BaseButton>
+            </div>
+          </form>
+          <section class="work-section">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">현재 투수 · 타자</h4>
+                <p class="section-desc">현재 투수와 타자의 이름을 직접 입력합니다.</p>
+              </div>
+            </div>
+            <div class="player-grid">
+              <form class="player-form" @submit.prevent="savePitcher">
+                <label class="field">
+                  <span>투수 · {{ pitcherTeam }}</span>
+                  <BaseInput v-model="pitcher" placeholder="현재 투수명" />
+                </label>
+                <div class="action-row">
+                  <BaseButton type="submit" size="sm">투수 저장</BaseButton>
+                </div>
+              </form>
+              <form class="player-form" @submit.prevent="saveBatter">
+                <label class="field">
+                  <span>타자 · {{ batterTeam }}</span>
+                  <BaseInput v-model="batter" placeholder="현재 타자명" />
+                </label>
+                <div class="action-row">
+                  <BaseButton type="submit" size="sm">타자 저장</BaseButton>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
       </fieldset>
     </fieldset>
     <AdminUnsavedChangesModal :action="pendingAction" :return-focus="pendingTrigger" @confirm="confirmDiscard" @cancel="cancelDiscard" />
-  </aside>
+  </MatchBroadcastModal>
 </template>
 
 <script setup>
 import { useAdminConfirm } from '@/composables/useAdminConfirm'
 import AdminUnsavedChangesModal from '@/components/admin/AdminUnsavedChangesModal.vue'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
+import MatchBroadcastModal from './components/MatchBroadcastModal.vue'
 import MatchCommentarySection from './components/MatchCommentarySection.vue'
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   getBaseballMatchDetail, updateBaseballScheduledStartAt, updateBaseballStatus,
   updateBaseballHalfInning, updateBaseballInningScores, updateBaseballStatistics,
@@ -307,10 +300,11 @@ import {
   updateBaseballBatter, updateBaseballDetailedBroadcast,
 } from '@/api/baseballMatch'
 
-const props = defineProps({ match: { type: Object, default: null } })
+const props = defineProps({
+  match: { type: Object, default: null },
+  returnFocus: { type: Object, default: null },
+})
 const emit = defineEmits(['close', 'match-updated'])
-const panel = ref(null)
-let previousFocus
 let generation = 0
 const homeTeamName = computed(() => props.match?.homeTeam?.name || '홈팀')
 const awayTeamName = computed(() => props.match?.awayTeam?.name || '원정팀')
@@ -323,6 +317,31 @@ const countFields = [
   { key: 'strikes', code: 'S', label: '스트라이크', max: 2, color: '#eab308' },
   { key: 'outs', code: 'O', label: '아웃', max: 2, color: '#dc2626' },
 ]
+const inningsTotal = 20
+const scoreTableWidths = { team: 104, total: 40, inning: 46 }
+const scoreTableColumns = {
+  '--score-team-width': `${scoreTableWidths.team}px`,
+  '--score-total-width': `${scoreTableWidths.total}px`,
+}
+const scoreTables = ref(null)
+const scoreTableWidth = ref(0)
+const inningGroups = computed(() => {
+  const width = scoreTableWidth.value
+  const inningsPerGroup = width
+    ? [20, 10, 5, 4, 2, 1].find((size) => size * scoreTableWidths.inning + scoreTableWidths.team + scoreTableWidths.total <= width) ?? 1
+    : inningsTotal
+  return Array.from({ length: inningsTotal / inningsPerGroup }, (_, group) =>
+    Array.from({ length: inningsPerGroup }, (_, index) => group * inningsPerGroup + index + 1),
+  )
+})
+
+watch(scoreTables, (element, _previous, onCleanup) => {
+  if (!element) return
+  scoreTableWidth.value = element.clientWidth
+  const observer = new ResizeObserver(([entry]) => { scoreTableWidth.value = entry.contentRect.width })
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const statLabels = { hits: '안타', errors: '실책', basesOnBalls: '사사구' }
 const empty = createBaseballForm()
 const progress = ref(empty.progress)
@@ -392,7 +411,7 @@ function teamStats(stats) {
 // API 필드명은 유지하고 입력 기본값과 날짜·시간만 준비한다.
 function createBaseballForm(response = {}) {
   const detail = response.baseballDetail ?? {}
-  const inningScores = Array.from({ length: 20 }, (_, index) => {
+  const inningScores = Array.from({ length: inningsTotal }, (_, index) => {
     const score = detail.inningScores?.find((item) => item.inningNumber === index + 1)
     return { inningNumber: index + 1, homeScore: inputValue(score?.homeScore), awayScore: inputValue(score?.awayScore) }
   })
@@ -458,11 +477,13 @@ function errorText(error) { return error.response?.data?.message || error.messag
 function normalizeCurrentComment(response = {}) {
   if (!response.currentCommentary) return null
   return {
-    id: `current-${props.match?.id}`,
     message: response.currentCommentary,
     highlight: Boolean(response.currentCommentaryHighlighted),
-    recorded: true,
   }
+}
+
+async function loadCurrentComment(matchId) {
+  return normalizeCurrentComment(await getBaseballMatchDetail(matchId))
 }
 
 // One operation at a time prevents a count save from racing an inning reset.
@@ -679,99 +700,14 @@ watch(() => props.match?.id, () => {
   commentaryModalOpen.value = false
   fetchDetail()
 }, { immediate: true })
-onMounted(async () => {
-  previousFocus = document.activeElement
-  await nextTick()
-  panel.value?.focus()
-})
 onBeforeUnmount(() => {
   generation += 1
-  if (panel.value?.contains(document.activeElement) && previousFocus?.isConnected) previousFocus.focus()
 })
 </script>
 
 <style scoped>
 /* admin-ui-system.md의 공통 중계 패널 규칙을 따른다.
 램프와 빨간 베이스는 야구 전용 상태 표시이며 전역 색상 의미를 바꾸지 않는다. */
-.broadcast-panel {
-  --baseball-runner-color: #dc2626;
-  position: fixed;
-  top: 52px;
-  right: 0;
-  bottom: 0;
-  z-index: 180;
-  display: flex;
-  width: clamp(560px, 48vw, 760px);
-  max-width: calc(100vw - 220px);
-  flex-direction: column;
-  background: var(--admin-color-surface);
-  border: 1px solid var(--admin-color-border);
-  border-right: none;
-  border-radius: var(--admin-card-radius) 0 0 var(--admin-card-radius);
-  box-shadow: -8px 0 24px rgb(15 23 42 / 14%);
-  animation: panel-slide-in 0.18s ease-out;
-  overflow: clip;
-  outline: none;
-  color: var(--admin-color-text-body);
-}
-@keyframes panel-slide-in {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-.panel-header {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
-  background: var(--admin-color-surface-subtle);
-  border-bottom: 1px solid var(--admin-color-divider);
-  border-radius: var(--admin-card-radius) 0 0 0;
-}
-.heading-copy {
-  min-width: 0;
-}
-.panel-kicker {
-  margin: 0 0 3px;
-  color: var(--admin-color-text-muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-.panel-title {
-  margin: 0;
-  color: var(--admin-color-text-title);
-  font-size: 17px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-.panel-header-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-}
-.panel-close {
-  width: 28px;
-  height: 28px;
-  color: var(--admin-color-text-muted);
-  font-size: 18px;
-  line-height: 1;
-  background: var(--admin-color-surface);
-  border: 1px solid var(--admin-color-control-border);
-  border-radius: var(--admin-control-radius);
-  cursor: pointer;
-}
-.panel-close:hover {
-  color: var(--admin-color-text-title);
-  background: var(--admin-color-table-heading-surface);
-}
 .detail-editors { margin: 0; padding: 0; border: 0; min-width: 0; }
 .panel-error, .detail-load-error {
   margin: 0;
@@ -781,66 +717,72 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .panel-error :deep(button), .detail-load-error :deep(button) { margin-left: 8px; }
-.panel-close:disabled, .base-marker:disabled, .count-lamp:disabled { cursor: not-allowed; opacity: .6; }
-.feedback {
-  flex-shrink: 0;
-  margin: 0;
-  padding: 0 16px 8px;
-  min-height: 16px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--admin-color-primary);
-  border-bottom: 1px solid var(--admin-color-divider);
-}
+.base-marker:disabled, .count-lamp:disabled { cursor: not-allowed; opacity: .6; }
 .panel-body {
+  --baseball-runner-color: #dc2626;
   margin: 0;
   border: 0;
   min-width: 0;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 14px 16px 18px;
+  padding: 0;
 }
-.work-section {
-  margin: 0;
-  padding: 14px 0;
+
+.baseball-main,
+.baseball-progress,
+.detail-grid {
+  display: grid;
+  gap: 0 16px;
+  align-items: start;
+}
+
+.baseball-main {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   border-bottom: 1px solid var(--admin-color-divider);
-  min-width: 0;
 }
+
+.baseball-main > .work-section,
+.baseball-progress > .work-section {
+  border-bottom: 0;
+}
+
+.baseball-main > .work-section {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--admin-color-divider);
+}
+
+.baseball-progress {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.detail-grid {
+  grid-template-columns: minmax(230px, 1fr) minmax(405px, 1.65fr) minmax(0, 1fr);
+}
+
 .panel-body > legend + .work-section {
   padding-top: 0;
 }
-.section-head {
+
+.detail-toggle .section-head { margin-bottom: 0; }
+
+.inline-section-copy {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
 }
+
+.inning-reset-hint { margin-top: 4px; }
 .section-head > :deep(.base-badge) {
   flex-shrink: 0;
 }
-.section-title {
-  margin: 0 0 4px;
-  color: var(--admin-color-text-title);
-  font-size: 13px;
-  font-weight: 700;
-}
-.section-desc {
-  margin: 0;
-  color: var(--admin-color-text-subtle);
-  font-size: 11px;
-}
-.action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-.time-grid, .player-grid {
+.time-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.player-grid {
+  display: grid;
+  gap: 12px;
 }
 .field {
   display: flex;
@@ -853,65 +795,30 @@ onBeforeUnmount(() => {
 .field > span {
   overflow-wrap: anywhere;
 }
-.status-editor {
-  padding: 12px;
-  background: var(--admin-color-surface-subtle);
-  border: 1px solid var(--admin-color-border);
-  border-radius: var(--admin-card-radius);
-}
-.score-overview {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 0;
-}
-.summary-team {
-  min-width: 0;
-  text-align: center;
-}
-.summary-team span {
-  display: block;
-  margin-bottom: 5px;
-  font-size: 10px;
+.saved-score {
   color: var(--admin-color-text-muted);
-}
-.summary-team strong {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.summary-score {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+  font-size: var(--admin-font-size-label);
   font-variant-numeric: tabular-nums;
 }
-.summary-score b {
-  font-size: 28px;
-}
-.summary-score span {
-  color: var(--admin-color-text-muted);
-}
-.score-table-scroll {
-  overflow-x: auto;
-  border: 1px solid var(--admin-color-border);
-  border-radius: var(--admin-control-radius);
+.score-tables {
+  display: grid;
+  gap: 8px;
 }
 .score-table {
-  --score-team-width: 112px;
-  width: 1202px;
-  min-width: 100%;
+  width: 100%;
+  border: 1px solid var(--admin-color-border);
+  border-radius: var(--admin-control-radius);
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
   font-size: 11px;
 }
 .score-table .team-column { width: var(--score-team-width); }
-.score-table .total-column { width: 50px; }
-.score-table .inning-column { width: 52px; }
+.score-table .total-column { width: var(--score-total-width); }
+.score-table caption { padding-bottom: 3px; text-align: left; color: var(--admin-color-text-muted); }
 .score-table th, .score-table td {
   box-sizing: border-box;
-  padding: 7px 3px;
+  padding: 3px;
   text-align: center;
   border-bottom: 1px solid var(--admin-color-divider);
 }
@@ -925,17 +832,13 @@ onBeforeUnmount(() => {
   border-bottom: 0;
 }
 .score-table .team-cell {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  padding: 8px;
+  padding: 3px 6px;
   text-align: left;
   background: var(--admin-color-surface);
   border-right: 1px solid var(--admin-color-border);
 }
 .team-cell span {
   display: block;
-  margin-bottom: 4px;
   font-size: 10px;
   font-weight: 400;
   color: var(--admin-color-text-muted);
@@ -947,16 +850,13 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .score-table .total-cell {
-  position: sticky;
-  left: var(--score-team-width);
-  z-index: 1;
   font-weight: 700;
   background: var(--admin-color-table-heading-surface);
   border-left: 1px solid var(--admin-color-border);
 }
 .score-table .current {
   color: var(--admin-color-text-title);
-  background: #c7ddfa;
+  background: #e1ecfb;
 }
 .number-input {
   width: 100%;
@@ -983,6 +883,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--admin-focus-ring);
 }
 .score-input {
+  height: 28px;
   padding: 0 2px;
 }
 .current .score-input {
@@ -1031,16 +932,16 @@ onBeforeUnmount(() => {
 .count-board {
   display: grid;
   gap: 10px;
-  padding: 16px;
+  padding: 10px;
   background: var(--admin-color-surface-subtle);
   border: 1px solid var(--admin-color-border);
   border-radius: var(--admin-control-radius);
 }
 .count-row {
   display: grid;
-  grid-template-columns: 100px 1fr 30px;
+  grid-template-columns: max-content 1fr auto;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
 .count-label {
   display: flex;
@@ -1057,14 +958,15 @@ onBeforeUnmount(() => {
 }
 .count-lamps {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 3px;
 }
 .count-lamp {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   padding: 4px;
   border: 0;
   border-radius: 50%;
@@ -1093,7 +995,7 @@ onBeforeUnmount(() => {
 .runner-editor {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  gap: 20px;
+  gap: 8px;
   align-items: center;
 }
 .base-diamond {
@@ -1193,10 +1095,10 @@ onBeforeUnmount(() => {
 }
 .stats-grid {
   display: grid;
-  grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
   gap: 12px;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 4px;
   font-size: 12px;
 }
 .stats-heading {
@@ -1208,12 +1110,16 @@ onBeforeUnmount(() => {
   text-align: left;
 }
 .stats-team {
-  overflow-wrap: anywhere;
   font-size: 11px;
+}
+.stats-team > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .stats-team small {
   display: block;
-  margin-top: 4px;
   font-weight: 400;
   color: var(--admin-color-text-muted);
 }
@@ -1227,54 +1133,40 @@ onBeforeUnmount(() => {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
-button:focus-visible, input[type='checkbox']:focus-visible, .score-table-scroll:focus-visible {
+button:focus-visible, input[type='checkbox']:focus-visible {
   outline: 2px solid var(--admin-color-primary);
   outline-offset: 3px;
 }
-@media (max-width: 960px) {
-  .broadcast-panel {
-    top: 52px;
-    width: 100vw;
-    max-width: 100vw;
-    box-sizing: border-box;
+@container match-broadcast (max-width: 960px) {
+  .baseball-main {
+    grid-template-columns: 1fr;
   }
-  .time-grid {
+
+  .baseball-main > .work-section {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--admin-color-divider);
+  }
+
+  .detail-grid {
+    grid-template-columns: minmax(230px, 1fr) minmax(405px, 1.65fr);
+  }
+}
+@container match-broadcast (max-width: 680px) {
+  .detail-grid {
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 600px) {
-  .runner-editor, .player-grid {
+@container match-broadcast (max-width: 540px) {
+  .baseball-progress, .runner-editor {
     grid-template-columns: 1fr;
   }
+
   .base-diamond {
     justify-self: center;
   }
-  .count-row {
-    grid-template-columns: 86px 1fr 24px;
-    gap: 6px;
-  }
-  .count-lamps {
-    gap: 3px;
-  }
-  .count-board {
-    padding: 12px;
-  }
-  .score-overview {
-    gap: 8px;
-  }
-  .summary-team strong {
-    font-size: 12px;
-  }
-  .summary-score {
-    gap: 8px;
-  }
   .stats-grid {
     gap: 8px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .broadcast-panel {
-    animation: none;
   }
 }
 </style>
