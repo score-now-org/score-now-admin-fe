@@ -362,6 +362,7 @@
       v-if="broadcastPanel.visible && broadcastSportCode(broadcastPanel.match) === 'BASEBALL'"
       :key="broadcastPanel.match.id"
       :match="broadcastPanel.match"
+      :return-focus="broadcastPanel.trigger"
       @close="closeBroadcastPanel"
       @match-updated="applyMatchUpdate"
     />
@@ -371,6 +372,7 @@
       v-else-if="broadcastPanel.visible && broadcastSportCode(broadcastPanel.match) === 'FOOTBALL'"
       :key="broadcastPanel.match.id"
       :match="broadcastPanel.match"
+      :return-focus="broadcastPanel.trigger"
       @close="closeBroadcastPanel"
       @match-updated="applyMatchUpdate"
     />
@@ -1050,7 +1052,8 @@ function revertMatchEdits(match) {
 function openBroadcastModal(match, event) {
   if (!isBroadcastSupported(match)) return
   if (broadcastPanel.value.visible && String(broadcastPanel.value.match?.id) === String(match.id)) return
-  const open = () => { broadcastPanel.value = { visible: true, match } }
+  const trigger = event?.currentTarget
+  const open = () => { broadcastPanel.value = { visible: true, match, trigger } }
   if (broadcastPanelRef.value) {
     broadcastPanelRef.value.requestSwitch(open, event)
   } else {

@@ -1,10 +1,7 @@
 <template>
   <section class="work-section">
     <div class="section-head">
-      <div>
-        <h4 class="section-title">중계 멘트</h4>
-        <p class="section-desc">중계 멘트를 등록하고 현재 등록된 멘트를 확인합니다.</p>
-      </div>
+      <h4 class="section-title">중계 멘트</h4>
       <div class="section-actions">
         <BaseButton
           variant="outline"
@@ -41,7 +38,7 @@
         <span class="current-comment-label">최근 멘트</span>
         <BaseBadge v-if="currentComment?.highlight" variant="red">강조</BaseBadge>
       </div>
-      <p v-if="currentComment" class="current-comment-message">
+      <p v-if="currentComment" class="current-comment-message" :title="currentComment.message">
         {{ currentComment.message }}
       </p>
       <p v-else class="current-comment-message muted">
@@ -49,27 +46,47 @@
       </p>
     </div>
 
+    <p v-if="currentRefreshError && !historyModalVisible" class="comment-error" role="alert">
+      {{ currentRefreshError }}
+      <BaseButton variant="outline" size="sm" :disabled="currentRefreshing" @click="refreshCurrentComment">최근 멘트 다시 조회</BaseButton>
+    </p>
+
     <div class="comment-box" :class="{ highlighted: form.highlight }">
       <BaseTextarea
         v-model="form.message"
         class="comment-textarea"
         placeholder="중계 멘트를 입력하세요."
         aria-label="중계 멘트"
+        aria-required="true"
         :aria-describedby="shortcutHintId"
         @compositionstart="composing = true"
         @compositionend="composing = false"
         @keydown.enter="handleCommentaryEnter"
-        rows="4"
+        rows="2"
       />
       <div class="comment-tools">
-        <button class="upload-btn" type="button" @click="notifyUnsupportedFeature('사진 추가')">
-          사진 추가
-        </button>
-        <span class="upload-summary">이미지 서버 구축 후 제공됩니다.</span>
+        <input ref="fileInput" type="file" :accept="imageTypes.join(',')" hidden @change="selectImage" />
+        <BaseButton
+          ref="photoButton"
+          type="button"
+          variant="outline"
+          size="sm"
+          :aria-describedby="imageHintId"
+          @click="fileInput?.click()"
+        >{{ attachment ? '사진 변경' : '사진 추가' }}</BaseButton>
+        <span :id="imageHintId" class="upload-summary">JPEG·PNG·WebP 한 장, 최대 5MiB</span>
+      </div>
+      <div v-if="attachment" class="attachment-preview">
+        <img :key="attachment.url" :src="attachment.url" alt="첨부 이미지 미리보기" @error="invalidPreview" />
+        <span class="attachment-file">
+          <strong :title="attachment.file.name">{{ attachment.file.name }}</strong>
+          <span>{{ formatFileSize(attachment.file.size) }}</span>
+        </span>
+        <BaseButton type="button" variant="outline" size="sm" @click="removeSelectedImage">사진 제거</BaseButton>
       </div>
     </div>
 
-    <p :id="shortcutHintId" class="comment-shortcut">Enter로 등록 · Shift+Enter로 줄바꿈</p>
+    <p v-if="imageError" class="comment-error" role="alert">{{ imageError }}</p>
     <p v-if="saveError" class="comment-error" role="alert">{{ saveError }}</p>
 
     <div class="action-row">
@@ -79,72 +96,138 @@
       <BaseButton variant="warn" size="sm" @click="notifyUnsupportedFeature('푸시 발송')">
         멘트 저장 &amp; 푸시 발송
       </BaseButton>
+      <p :id="shortcutHintId" class="comment-shortcut">Enter로 등록 · Shift+Enter로 줄바꿈</p>
     </div>
   </section>
 
-  <BaseModal v-model="historyModalVisible" title="중계글 모음" size="lg" keyboard :return-focus="historyTrigger">
-    <p v-if="historyLoading" class="modal-empty">
+  <BaseModal
+    v-model="historyModalVisible"
+    title="중계글 모음"
+    size="lg"
+    keyboard
+    :return-focus="historyTrigger"
+    :close-disabled="deleting"
+  >
+    <p v-if="deleting" ref="deleteStatus" class="modal-help" role="status" tabindex="-1">중계글을 삭제하는 중입니다.</p>
+    <p v-if="deleteError" class="comment-error" role="alert">{{ deleteError }}</p>
+    <p v-if="currentRefreshError" class="comment-error" role="alert">
+      {{ currentRefreshError }}
+      <BaseButton variant="outline" size="sm" :disabled="currentRefreshing || deleting" @click="refreshCurrentComment">최근 멘트 다시 조회</BaseButton>
+    </p>
+    <p v-if="historyLoading" class="modal-help" role="status">
       중계글 모음을 불러오는 중입니다.
     </p>
-    <p v-else-if="historyError" class="modal-empty error">
+    <p v-if="historyError" class="comment-error" role="alert">
       {{ historyError }}
+      <BaseButton variant="outline" size="sm" :disabled="historyLoading || deleting" @click="fetchCommentHistory">글 모음 다시 조회</BaseButton>
     </p>
-    <ul v-else-if="commentHistory.length" class="modal-list">
+    <ul v-if="commentHistory.length" ref="historyList" class="modal-list">
       <li v-for="comment in commentHistory" :key="comment.id" class="comment-history-item">
         <div class="history-meta">
           <span v-if="comment.time">{{ comment.time }}</span>
           <BaseBadge :variant="comment.highlight ? 'red' : 'gray'">
             {{ comment.highlight ? '강조' : '일반' }}
           </BaseBadge>
+          <BaseButton
+            v-if="comment.commentaryId"
+            variant="danger"
+            size="sm"
+            data-comment-delete
+            :aria-label="`${comment.time ? `${comment.time} ` : ''}중계글 삭제`"
+            :disabled="deleting || historyLoading || !!historyError"
+            @click="requestDelete(comment, $event)"
+          >삭제</BaseButton>
         </div>
-        <p>{{ comment.message }}</p>
+        <div class="history-content">
+          <img
+            v-if="comment.imageUrl"
+            class="history-image"
+            :src="comment.imageUrl"
+            alt="중계 멘트 첨부 이미지"
+            loading="lazy"
+          />
+          <p>{{ comment.message }}</p>
+        </div>
       </li>
     </ul>
-    <p v-else class="modal-empty">
+    <p v-else-if="!historyLoading && !historyError" class="modal-empty">
       중계글 모음에 표시할 멘트가 없습니다.
     </p>
     <template #footer>
-      <BaseButton variant="outline" autofocus @click="historyModalVisible = false">닫기</BaseButton>
+      <BaseButton ref="historyCloseButton" variant="outline" autofocus :disabled="deleting" @click="historyModalVisible = false">닫기</BaseButton>
     </template>
   </BaseModal>
+
+  <AdminConfirmModal
+    :model-value="!!deleteTarget"
+    title="중계글 삭제"
+    message="선택한 중계글을 삭제할까요?"
+    confirm-label="삭제"
+    confirm-variant="danger"
+    :return-focus="deleteTrigger"
+    @cancel="deleteTarget = null"
+    @confirm="confirmDelete"
+  />
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
-import { createMatchCommentary, getMatchCommentaries } from '@/api/match'
+import AdminConfirmModal from '@/components/admin/AdminConfirmModal.vue'
+import { createMatchCommentary, deleteMatchCommentary, getMatchCommentaries } from '@/api/match'
 
 const props = defineProps({
   matchId: { type: [Number, String], default: null },
   currentComment: { type: Object, default: null },
+  loadCurrentComment: { type: Function, required: true },
 })
 
-const emit = defineEmits(['saved', 'dirty-change', 'busy-change', 'modal-change'])
+const emit = defineEmits(['current-change', 'dirty-change', 'busy-change', 'modal-change'])
 
 const form = ref(defaultForm())
 const persistedForm = ref(defaultForm())
 const saving = ref(false)
 const saveError = ref('')
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
+const maxImageSize = 5 * 1024 * 1024
+const fileSizeFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
+const fileInput = ref(null)
+const photoButton = ref(null)
+const attachment = shallowRef(null)
+const imageError = ref('')
+const imageHintId = useId()
 const historyModalVisible = ref(false)
 const historyTrigger = shallowRef(null)
 const historyLoading = ref(false)
 const historyError = ref('')
 const commentHistory = ref([])
+const historyList = ref(null)
+const historyCloseButton = ref(null)
+const deleteTarget = ref(null)
+const deleteTrigger = shallowRef(null)
+const deleteStatus = ref(null)
+const deleting = ref(false)
+const deleteError = ref('')
+const currentRefreshing = ref(false)
+const currentRefreshError = ref('')
 const shortcutHintId = useId()
 let composing = false
 let historyRequestId = 0
+let matchGeneration = 0
 
 const hasUnsavedChanges = computed(() => (
-  JSON.stringify(form.value) !== JSON.stringify(persistedForm.value)
+  !!attachment.value || JSON.stringify(form.value) !== JSON.stringify(persistedForm.value)
 ))
 
 watch(hasUnsavedChanges, (value) => emit('dirty-change', value), { immediate: true })
-watch(saving, (value) => emit('busy-change', value), { immediate: true })
+watch(() => saving.value || deleting.value || currentRefreshing.value, (value) => emit('busy-change', value), { immediate: true })
 watch(historyModalVisible, (value) => emit('modal-change', value), { immediate: true })
 watch(() => props.matchId, resetState, { immediate: true })
 
 onBeforeUnmount(() => {
   historyRequestId += 1
+  matchGeneration += 1
+  removeImage()
 })
 
 function defaultForm() {
@@ -162,29 +245,74 @@ function clone(value) {
 function resetDraft() {
   form.value = defaultForm()
   persistedForm.value = clone(form.value)
+  removeImage()
   saveError.value = ''
+  currentRefreshError.value = ''
   composing = false
 }
 
 function resetState() {
   historyRequestId += 1
+  matchGeneration += 1
   resetDraft()
+  saving.value = false
   historyModalVisible.value = false
   historyLoading.value = false
   historyError.value = ''
   commentHistory.value = []
+  deleteTarget.value = null
+  deleteTrigger.value = null
+  deleting.value = false
+  deleteError.value = ''
+  currentRefreshing.value = false
+}
+
+function selectImage(event) {
+  const [file] = event.target.files
+  event.target.value = ''
+  if (!file || saving.value) return
+  if (!imageTypes.includes(file.type) || file.size > maxImageSize) {
+    imageError.value = 'JPEG, PNG 또는 WebP 이미지를 5MiB 이하로 선택해 주세요.'
+    return
+  }
+
+  removeImage()
+  attachment.value = { file, url: URL.createObjectURL(file) }
+}
+
+function removeImage() {
+  if (attachment.value) URL.revokeObjectURL(attachment.value.url)
+  attachment.value = null
+  imageError.value = ''
+}
+
+function removeSelectedImage() {
+  removeImage()
+  photoButton.value?.$el.focus({ preventScroll: true })
+}
+
+function invalidPreview(event) {
+  if (event.currentTarget.src !== attachment.value?.url) return
+  removeImage()
+  imageError.value = '이미지를 열 수 없습니다. 다른 파일을 선택해 주세요.'
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${fileSizeFormat.format(bytes / 1024)} KiB`
+  return `${fileSizeFormat.format(bytes / (1024 * 1024))} MiB`
 }
 
 function handleCommentaryEnter(event) {
+  event.stopPropagation()
   if (composing || event.isComposing || event.keyCode === 229) return
   if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
   event.preventDefault()
-  event.stopPropagation()
   if (!event.repeat) saveCommentary(event.currentTarget)
 }
 
 async function saveCommentary(input = null) {
-  if (saving.value || historyModalVisible.value || composing) return
+  if (saving.value || historyModalVisible.value || currentRefreshing.value || composing) return
 
   const matchId = props.matchId
   if (!matchId) {
@@ -202,44 +330,88 @@ async function saveCommentary(input = null) {
     highlighted: form.value.highlight,
   }
 
+  const generation = matchGeneration
   saving.value = true
   saveError.value = ''
   try {
-    const response = await createMatchCommentary(matchId, requestPayload)
+    const response = await createMatchCommentary(matchId, { ...requestPayload, image: attachment.value?.file })
+    if (generation !== matchGeneration) return
     const savedComment = normalizeSavedCommentary(response, requestPayload)
 
-    emit('saved', savedComment)
-    if (savedComment.recorded !== false) {
-      commentHistory.value = [
-        savedComment,
-        ...commentHistory.value.filter((comment) => String(comment.id) !== String(savedComment.id)),
-      ]
-    }
+    emit('current-change', savedComment)
+    currentRefreshError.value = ''
     form.value.message = ''
+    removeImage()
     persistedForm.value = clone(form.value)
   } catch (error) {
-    console.error('중계 멘트 저장에 실패했습니다.', error)
-    saveError.value = extractApiErrorMessage(error, '중계 멘트를 저장하지 못했습니다.')
+    if (generation === matchGeneration) {
+      console.error('중계 멘트 저장에 실패했습니다.', error)
+      saveError.value = extractApiErrorMessage(error, '중계 멘트를 저장하지 못했습니다.')
+    }
   } finally {
-    saving.value = false
-    if (input) {
-      // 저장 중 상위 fieldset이 비활성화되면 입력 포커스가 풀릴 수 있다.
-      await nextTick()
-      if (input.isConnected && document.activeElement === document.body) {
-        input.focus({ preventScroll: true })
+    if (generation === matchGeneration) {
+      saving.value = false
+      if (input) {
+        // 저장 중 상위 fieldset이 비활성화되면 입력 포커스가 풀릴 수 있다.
+        await nextTick()
+        if (input.isConnected && document.activeElement === document.body) {
+          input.focus({ preventScroll: true })
+        }
       }
     }
   }
 }
 
 async function openHistoryModal(event) {
+  if (saving.value || deleting.value || currentRefreshing.value) return
+  deleteError.value = ''
   historyTrigger.value = event.currentTarget
   historyModalVisible.value = true
   await fetchCommentHistory()
 }
 
+function requestDelete(comment, event) {
+  if (deleting.value || historyLoading.value || historyError.value || deleteTarget.value || !comment.commentaryId) return
+  deleteError.value = ''
+  deleteTrigger.value = event.currentTarget
+  deleteTarget.value = comment
+}
+
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || deleting.value || !props.matchId) return
+
+  const generation = matchGeneration
+  const index = commentHistory.value.filter((comment) => comment.commentaryId).indexOf(target)
+  deleteTarget.value = null
+  deleting.value = true
+  try {
+    await nextTick()
+    if (generation !== matchGeneration) return
+    deleteStatus.value?.focus({ preventScroll: true })
+    await deleteMatchCommentary(props.matchId, target.commentaryId)
+    if (generation !== matchGeneration) return
+    commentHistory.value = commentHistory.value.filter((comment) => comment.commentaryId !== target.commentaryId)
+    await Promise.all([fetchCommentHistory(), refreshCurrentComment()])
+  } catch (error) {
+    if (generation === matchGeneration) {
+      deleteError.value = `${extractApiErrorMessage(error, '중계글을 삭제하지 못했습니다.')} 삭제 버튼으로 다시 시도할 수 있습니다.`
+    }
+  } finally {
+    if (generation === matchGeneration) {
+      deleting.value = false
+      await nextTick()
+      if (generation === matchGeneration && historyModalVisible.value) {
+        const buttons = historyList.value?.querySelectorAll('[data-comment-delete]:not(:disabled)')
+        const focusTarget = buttons?.[index] || buttons?.[index - 1] || historyCloseButton.value?.$el
+        focusTarget?.focus({ preventScroll: true })
+      }
+    }
+  }
+}
+
 async function fetchCommentHistory() {
-  if (!props.matchId) return
+  if (!props.matchId || historyLoading.value) return
 
   const requestId = historyRequestId + 1
   historyRequestId = requestId
@@ -253,10 +425,27 @@ async function fetchCommentHistory() {
   } catch (error) {
     if (requestId !== historyRequestId) return
     console.error('중계글 모음 조회에 실패했습니다.', error)
-    commentHistory.value = []
-    historyError.value = extractApiErrorMessage(error, '중계글 모음을 불러오지 못했습니다.')
+    historyError.value = `중계글 모음 조회 실패. ${extractApiErrorMessage(error, '다시 조회해 주세요.')}`
   } finally {
     if (requestId === historyRequestId) historyLoading.value = false
+  }
+}
+
+async function refreshCurrentComment() {
+  if (!props.matchId || currentRefreshing.value) return
+  const generation = matchGeneration
+  currentRefreshing.value = true
+  try {
+    const comment = await props.loadCurrentComment(props.matchId)
+    if (generation !== matchGeneration) return
+    emit('current-change', comment)
+    currentRefreshError.value = ''
+  } catch (error) {
+    if (generation === matchGeneration) {
+      currentRefreshError.value = `최근 멘트 조회 실패. ${extractApiErrorMessage(error, '다시 조회해 주세요.')}`
+    }
+  } finally {
+    if (generation === matchGeneration) currentRefreshing.value = false
   }
 }
 
@@ -267,19 +456,18 @@ function normalizeSavedCommentary(commentary = {}, fallback = {}) {
     || fallback.content
 
   return {
-    id: commentary?.id || commentary?.commentaryId || `saved-${Date.now()}`,
-    time: formatHistoryDateTime(commentary?.createdAt),
     message: content,
     highlight: commentary?.highlighted ?? commentary?.highlight ?? fallback.highlighted ?? false,
-    recorded: commentary?.recordEnabled ?? commentary?.recorded ?? fallback.recordEnabled ?? true,
   }
 }
 
 function normalizeCommentaries(comments) {
   return (Array.isArray(comments) ? comments : []).map((comment, index) => ({
-    id: comment.id || comment.commentaryId || `${comment.createdAt || 'comment'}-${index}`,
+    id: comment.commentaryId || `${comment.createdAt || 'comment'}-${index}`,
+    commentaryId: comment.commentaryId,
     time: formatHistoryDateTime(comment.createdAt),
     message: comment.content || '',
+    imageUrl: comment.imageUrl,
     highlight: Boolean(comment.highlighted),
   }))
 }
@@ -315,47 +503,18 @@ defineExpose({ resetDraft })
 </script>
 
 <style scoped>
-.work-section {
-  min-width: 0;
-  margin: 0;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--admin-color-divider);
-}
-
 .section-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.section-title {
-  margin: 0 0 4px;
-  color: var(--admin-color-text-title);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.section-desc {
-  margin: 0;
-  color: var(--admin-color-text-subtle);
-  font-size: 11px;
-}
-
-.section-actions,
-.action-row {
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
 }
+
+.section-title { margin: 0; }
 
 .section-actions {
+  display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.action-row {
-  margin-top: 12px;
+  gap: var(--admin-action-gap);
 }
 
 .comment-box {
@@ -403,13 +562,15 @@ defineExpose({ resetDraft })
 }
 
 :deep(.base-textarea.comment-textarea) {
+  display: block;
   width: 100%;
+  min-height: 48px;
   box-sizing: border-box;
-  padding: 12px;
+  padding: 5px 8px;
   color: #232323;
   font-family: inherit;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--admin-font-size-description);
+  line-height: 1.4;
   resize: vertical;
   background: transparent;
   border: none;
@@ -431,41 +592,52 @@ defineExpose({ resetDraft })
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  flex-wrap: wrap;
+  padding: 3px 6px;
   border-top: 1px solid var(--admin-color-divider);
-}
-
-.upload-btn {
-  display: inline-flex;
-  height: 26px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 10px;
-  color: var(--admin-color-text-control);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--admin-color-surface);
-  border: 1px solid var(--admin-color-control-border);
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.upload-btn:hover {
-  background: var(--admin-color-table-heading-surface);
 }
 
 .upload-summary {
   color: var(--admin-color-text-subtle);
-  font-size: 12px;
+  font-size: var(--admin-font-size-label);
+}
+
+.attachment-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--admin-color-divider);
+}
+
+.attachment-preview img,
+.history-image {
+  width: 52px;
+  height: 42px;
+  object-fit: contain;
+  border-radius: var(--admin-control-radius);
+}
+
+.attachment-file {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 100px;
+  color: var(--admin-color-text-label);
+}
+
+.attachment-file strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .current-comment-summary {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
   background: var(--admin-color-table-heading-surface);
   border: 1px solid var(--admin-color-border);
   border-radius: var(--admin-control-radius);
@@ -496,6 +668,8 @@ defineExpose({ resetDraft })
 }
 
 .current-comment-message {
+  display: -webkit-box;
+  overflow: hidden;
   width: 100%;
   margin: 0;
   color: var(--admin-color-text-label);
@@ -504,6 +678,8 @@ defineExpose({ resetDraft })
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .current-comment-message.muted,
@@ -524,7 +700,8 @@ defineExpose({ resetDraft })
 }
 
 .comment-shortcut {
-  margin: 6px 0 0;
+  align-self: center;
+  margin: 0;
   color: var(--admin-color-text-muted);
   font-size: var(--admin-font-size-label);
 }
@@ -532,18 +709,20 @@ defineExpose({ resetDraft })
 .modal-list {
   display: grid;
   gap: 8px;
-  margin: 0;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .history-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   font-size: 12px;
 }
+
+.history-meta button { margin-inline-start: auto; }
 
 .comment-history-item {
   padding: 10px;
@@ -551,11 +730,26 @@ defineExpose({ resetDraft })
   border-radius: var(--admin-control-radius);
 }
 
-.comment-history-item p {
+.history-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 8px 0 0;
+}
+
+.history-content p {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
   color: var(--admin-color-text-label);
   font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.history-image {
+  flex: 0 0 auto;
 }
 
 .modal-empty {
@@ -565,15 +759,7 @@ defineExpose({ resetDraft })
   text-align: center;
 }
 
-.modal-empty.error {
-  color: #dc2626;
-}
-
-@container admin-content (max-width: 600px) {
-  .section-head {
-    flex-direction: column;
-  }
-
+@container match-broadcast (max-width: 400px) {
   .section-actions {
     justify-content: flex-start;
   }

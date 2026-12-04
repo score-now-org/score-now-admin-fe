@@ -21,8 +21,15 @@
         :aria-labelledby="!keyboard && title ? titleId : undefined"
         :aria-label="!keyboard && !title ? '모달' : undefined"
       >
-        <header class="base-modal-header">
-          <h2 :id="titleId">{{ title }}</h2>
+        <header class="base-modal-header" :class="{ 'base-modal-header--actions': $slots['header-actions'] }">
+          <div v-if="$slots['header-actions']" class="base-modal-heading">
+            <slot name="header-caption" />
+            <h2 :id="titleId" :title="title" tabindex="-1" autofocus>{{ title }}</h2>
+          </div>
+          <h2 v-else :id="titleId">{{ title }}</h2>
+          <div v-if="$slots['header-actions']" class="base-modal-header-actions">
+            <slot name="header-actions" />
+          </div>
           <button
             type="button"
             class="base-modal-close"
@@ -109,10 +116,33 @@ function closeKeyboardModal() {
 }
 
 function handleKeydown(event) {
-  if (!props.keyboard) return
+  if (!props.keyboard || event.defaultPrevented) return
+  if (event.key === 'Tab') keepTabInDialog(event)
+  if (event.key === 'Escape' && !event.isComposing) {
+    // Chrome can dispatch another cancel to the parent after closing the top dialog.
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) close(event)
+  }
   if (event.key === 'Enter' && (event.repeat || event.isComposing)) {
     event.preventDefault()
   }
+}
+
+function keepTabInDialog(event) {
+  const selectors = 'a[href], button, input, select, textarea, summary, [tabindex]'
+  const controls = [...overlay.value.querySelectorAll(selectors)].filter((element) => (
+    element.tabIndex >= 0 && !element.matches(':disabled') && !element.closest('[inert]') &&
+    element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible'
+  ))
+  const first = controls[0]
+  const last = controls.at(-1)
+  const focused = document.activeElement
+  if (controls.includes(focused) && focused !== (event.shiftKey ? first : last)) return
+
+  event.preventDefault()
+  const next = event.shiftKey ? last : first
+  next?.focus()
 }
 
 function close(event) {
@@ -189,6 +219,33 @@ function close(event) {
   font-size: 15px;
   font-weight: 700;
   line-height: 1.4;
+}
+
+.base-modal-header--actions {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-block: 10px;
+}
+
+.base-modal-heading {
+  min-width: 0;
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+
+.base-modal-heading h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.base-modal-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--admin-action-gap);
+  margin-inline-start: auto;
 }
 
 .base-modal-close {
