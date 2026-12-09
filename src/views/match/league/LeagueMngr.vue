@@ -662,7 +662,7 @@
               @update:model-value="leagueEditPriorityError = ''"
             />
             <p id="edit-league-priority-help" class="modal-help">
-              같은 상태 그룹에서 시작 시간이 같으면 숫자가 작은 리그의 경기가 먼저 표시됩니다.
+              숫자가 작을수록 우선순위가 높습니다.
             </p>
             <p v-if="leagueEditPriorityError" id="edit-league-priority-error" class="modal-error" role="alert">
               {{ leagueEditPriorityError }}
