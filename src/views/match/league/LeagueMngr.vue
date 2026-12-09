@@ -66,7 +66,7 @@
         </template>
       </AdminFilterCard>
 
-      <AdminTableCard scroll-label="리그 목록" table-min-width="1160px">
+      <AdminTableCard scroll-label="리그 목록" table-min-width="1280px">
         <template #summary>
           <strong>검색 결과</strong>
           <span>총 {{ leagues.length }}건</span>
@@ -79,6 +79,7 @@
             <col class="col-name" />
             <col class="col-short" />
             <col class="col-order" />
+            <col class="col-priority" />
             <col class="col-origin" />
             <col class="col-linked" />
             <col class="col-actions" />
@@ -90,6 +91,7 @@
               <th>리그명</th>
               <th>숏네임</th>
               <th>팀 표기 순서</th>
+              <th scope="col">앱 경기 노출 우선순위</th>
               <th>데이터 원천</th>
               <th>외부 연동</th>
               <th>관리</th>
@@ -99,20 +101,20 @@
             <AdminTableState
               v-if="leagueLoading"
               type="loading"
-              :colspan="8"
+              :colspan="9"
               title="리그 목록을 불러오는 중입니다."
               compact
             />
             <AdminTableState
               v-else-if="leagueError"
               type="error"
-              :colspan="8"
+              :colspan="9"
               :title="leagueError"
               description="잠시 후 다시 검색해 주세요."
             />
             <AdminTableState
               v-else-if="leagues.length === 0"
-              :colspan="8"
+              :colspan="9"
               title="검색 결과가 없습니다."
               description="리그 ID 또는 리그명을 다시 확인해 주세요."
             />
@@ -145,6 +147,7 @@
                   {{ teamDisplayOrderLabel(league.teamDisplayOrder) }}
                 </BaseBadge>
               </td>
+              <td class="priority-cell">{{ league.leagueDisplayPriority ?? '-' }}</td>
               <td>
                 <AdminDataOriginBadge :data-origin="league.dataOrigin" />
               </td>
@@ -644,6 +647,27 @@
               <option value="AWAY_HOME">원정팀 먼저</option>
             </BaseSelect>
           </div>
+          <div class="modal-field">
+            <label class="modal-label" for="edit-league-priority">앱 경기 노출 우선순위</label>
+            <BaseInput
+              id="edit-league-priority"
+              v-model="leagueEditForm.leagueDisplayPriority"
+              type="number"
+              min="0"
+              :max="maxLeagueDisplayPriority"
+              step="1"
+              :disabled="editLeagueModal.saving"
+              :aria-invalid="Boolean(leagueEditPriorityError)"
+              :aria-describedby="leagueEditPriorityError ? 'edit-league-priority-help edit-league-priority-error' : 'edit-league-priority-help'"
+              @update:model-value="leagueEditPriorityError = ''"
+            />
+            <p id="edit-league-priority-help" class="modal-help">
+              같은 상태 그룹에서 시작 시간이 같으면 숫자가 작은 리그의 경기가 먼저 표시됩니다.
+            </p>
+            <p v-if="leagueEditPriorityError" id="edit-league-priority-error" class="modal-error" role="alert">
+              {{ leagueEditPriorityError }}
+            </p>
+          </div>
           <div class="form-row form-row-wide">
             <label class="form-label" for="edit-league-emblem">리그 엠블럼</label>
             <div class="emblem-editor">
@@ -709,6 +733,7 @@
             </div>
           </div>
         </div>
+        <p v-if="editLeagueModal.error" class="modal-error" role="alert">{{ editLeagueModal.error }}</p>
       </div>
       <template #footer>
         <BaseButton variant="outline" :disabled="editLeagueModal.saving" @click="editLeagueModal.visible = false">
@@ -1092,6 +1117,7 @@ const tabs = [
 ]
 
 const pageSizeOptions = [10, 20, 50]
+const maxLeagueDisplayPriority = 2_147_483_647
 const activeTab = ref('leagues')
 const sportOptions = ref([])
 const teamDisplayOrderOptions = ref(defaultTeamDisplayOrderOptions())
@@ -1131,7 +1157,8 @@ const standingsError = ref('')
 const standingsSearched = ref(false)
 
 const createLeagueModal = ref({ visible: false, saving: false })
-const editLeagueModal = ref({ visible: false, saving: false })
+const editLeagueModal = ref({ visible: false, saving: false, error: '' })
+const leagueEditPriorityError = ref('')
 const leagueApiModal = ref({ visible: false, saving: false })
 const leagueSyncModal = ref({ visible: false, saving: false })
 const createSeasonModal = ref({ visible: false, saving: false })
@@ -1162,6 +1189,8 @@ const defaultLeagueEditForm = () => ({
   eName: '',
   sName: '',
   teamDisplayOrder: 'HOME_AWAY',
+  leagueDisplayPriority: '',
+  initialLeagueDisplayPriority: null,
   currentImageUrl: '',
   image: null,
   imagePreviewUrl: '',
@@ -1433,24 +1462,28 @@ function openEditLeagueModal(league) {
   const normalizedLeague = normalizeLeagueResponse(league)
 
   leagueEditForm.value = {
+    ...defaultLeagueEditForm(),
     id: String(normalizedLeague.id ?? ''),
     sportId: String(normalizedLeague.sportId ?? ''),
     kName: normalizedLeague.kName ?? '',
     eName: normalizedLeague.eName ?? '',
     sName: normalizedLeague.sName ?? '',
     teamDisplayOrder: normalizedLeague.teamDisplayOrder || 'HOME_AWAY',
+    leagueDisplayPriority: String(normalizedLeague.leagueDisplayPriority ?? ''),
+    initialLeagueDisplayPriority: normalizedLeague.leagueDisplayPriority ?? null,
     currentImageUrl: normalizedLeague.imageUrl || '',
-    image: null,
-    imagePreviewUrl: '',
-    removeEmblem: false,
   }
+  leagueEditPriorityError.value = ''
   if (editLeagueEmblemInput.value) editLeagueEmblemInput.value.value = ''
-  editLeagueModal.value = { visible: true, saving: false }
+  editLeagueModal.value = { visible: true, saving: false, error: '' }
 }
 
 async function saveLeagueEdit() {
+  if (editLeagueModal.value.saving) return
+
+  editLeagueModal.value.error = ''
   const payload = buildLeagueEditPayload()
-  if (!payload || editLeagueModal.value.saving) return
+  if (!payload) return
 
   editLeagueModal.value.saving = true
 
@@ -1461,7 +1494,7 @@ async function saveLeagueEdit() {
     await loadLeagueOptions()
   } catch (error) {
     console.error('리그 정보 수정에 실패했습니다.', error)
-    alert(extractApiErrorMessage(error, '리그 정보 수정에 실패했습니다.'))
+    editLeagueModal.value.error = extractApiErrorMessage(error, '리그 정보 수정에 실패했습니다.')
   } finally {
     editLeagueModal.value.saving = false
   }
@@ -1491,7 +1524,7 @@ function buildLeagueEditPayload() {
     return null
   }
 
-  return {
+  const payload = {
     sportId,
     eName,
     kName: normalizeOptionalText(form.kName),
@@ -1499,6 +1532,20 @@ function buildLeagueEditPayload() {
     teamDisplayOrder: form.teamDisplayOrder || null,
     removeEmblem: form.removeEmblem === true,
   }
+
+  const priorityInput = form.leagueDisplayPriority.trim()
+  if (priorityInput !== '' || form.initialLeagueDisplayPriority !== null) {
+    const leagueDisplayPriority = Number(priorityInput)
+    if (!/^\d+$/.test(priorityInput) || leagueDisplayPriority > maxLeagueDisplayPriority) {
+      leagueEditPriorityError.value = '0부터 2,147,483,647까지의 정수를 입력해 주세요.'
+      return null
+    }
+    if (leagueDisplayPriority !== form.initialLeagueDisplayPriority) {
+      payload.leagueDisplayPriority = leagueDisplayPriority
+    }
+  }
+
+  return payload
 }
 
 function onCreateLeagueEmblemChange(event) {
@@ -2956,6 +3003,14 @@ function toErrorMessage(value) {
 
 .league-table .col-order {
   width: 112px;
+}
+
+.league-table .col-priority {
+  width: 120px;
+}
+
+.league-table .priority-cell {
+  font-variant-numeric: tabular-nums;
 }
 
 .league-table .col-origin,
