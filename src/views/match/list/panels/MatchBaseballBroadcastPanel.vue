@@ -1,174 +1,171 @@
 <template>
-  <MatchBroadcastModal
-    :title="`${awayTeamName} vs ${homeTeamName}`"
-    :league="matchLeague"
-    :return-focus="returnFocus"
-    :busy="panelBusy"
-    :refreshing="busy === 'load'"
-    @close="closePanel"
-    @refresh="refreshMatch"
-  >
-    <p v-if="!loaded && busy === 'load'" role="status">중계 정보를 불러오는 중입니다.</p>
-    <p class="sr-only" role="status">{{ feedback }}</p>
-    <div v-if="errorMessage" class="panel-error" role="alert">
-      {{ errorMessage }}
-      <BaseButton v-if="!loaded" variant="outline" size="sm" :disabled="panelBusy" @click="fetchDetail">다시 시도</BaseButton>
-    </div>
-    <fieldset class="panel-body" :disabled="panelBusy || !loaded" :aria-busy="panelBusy">
-      <legend class="sr-only">야구 중계 편집</legend>
-      <section class="work-section detail-toggle" aria-labelledby="detail-toggle-title">
-        <div class="section-head">
-          <div class="inline-section-copy">
-            <h4 id="detail-toggle-title" class="section-title">상세 중계</h4>
-            <p class="section-desc">카운트, 주자, 투수·타자 편집 영역의 표시를 설정합니다.</p>
-          </div>
-          <label class="toggle-label">
-            <input :checked="detailedBroadcastEnabled" type="checkbox" role="switch" aria-label="상세 중계" aria-controls="baseball-detail-editors" @change="changeDetailedBroadcast($event)" />
-            <span class="toggle-track" aria-hidden="true"></span>
-            <span>{{ detailedBroadcastEnabled ? 'ON' : 'OFF' }}</span>
-          </label>
+  <p v-if="!loaded && busy === 'load'" role="status">중계 정보를 불러오는 중입니다.</p>
+  <p class="sr-only" role="status">{{ feedback }}</p>
+  <div v-if="errorMessage" class="panel-error" role="alert">
+    {{ errorMessage }}
+    <BaseButton v-if="!loaded" variant="outline" size="sm" :disabled="panelBusy" @click="fetchDetail">다시 시도</BaseButton>
+  </div>
+  <fieldset v-if="!readOnly || loaded" class="panel-body" :class="{ 'panel-read-only': readOnly }" :disabled="panelBusy || !loaded" :aria-busy="panelBusy">
+    <legend class="sr-only">{{ readOnly ? '야구 경기 상세' : '야구 중계 편집' }}</legend>
+    <section class="work-section detail-toggle" :aria-labelledby="detailTitleId">
+      <div class="section-head">
+        <div class="inline-section-copy">
+          <h4 :id="detailTitleId" class="section-title">상세 중계</h4>
+          <p v-if="!readOnly" class="section-desc">카운트, 주자, 투수·타자 편집 영역의 표시를 설정합니다.</p>
         </div>
-      </section>
-      <div class="baseball-main">
-        <div class="baseball-progress">
-          <form class="work-section" @submit.prevent="saveSchedule">
-            <div class="section-head">
-              <div>
-                <h4 class="section-title">경기 예정 시각</h4>
-              </div>
+        <BaseBadge v-if="readOnly" :variant="detailedBroadcastEnabled ? 'green' : 'gray'">{{ detailedBroadcastEnabled ? 'ON' : 'OFF' }}</BaseBadge>
+        <label v-else class="toggle-label">
+          <input :checked="detailedBroadcastEnabled" type="checkbox" role="switch" aria-label="상세 중계" :aria-controls="detailEditorsId" @change="changeDetailedBroadcast($event)" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span>{{ detailedBroadcastEnabled ? 'ON' : 'OFF' }}</span>
+        </label>
+      </div>
+    </section>
+    <div class="baseball-main">
+      <div class="baseball-progress">
+        <component :is="sectionTag" class="work-section" @submit.prevent="saveSchedule">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">경기 예정 시각</h4>
             </div>
-            <div class="time-grid">
-              <label class="field">
-                <span>경기 시작 예정일자</span>
-                <BaseInput v-model="schedule.date" type="date" required />
-              </label>
-              <label class="field">
-                <span>경기 시작 예정시각</span>
-                <BaseInput v-model="schedule.time" type="time" required />
-              </label>
-            </div>
-            <div class="action-row">
-              <BaseButton type="submit" size="sm">예정 시각 저장</BaseButton>
-            </div>
-          </form>
-          <form class="work-section" @submit.prevent="saveStatus">
-            <div class="section-head">
-              <div>
-                <h4 class="section-title">경기 상태</h4>
-              </div>
-              <BaseBadge :variant="savedProgress.statusCode === 'IN_PLAY' ? 'green' : 'gray'">{{ statusLabel(savedProgress.statusCode) }}</BaseBadge>
-            </div>
-            <div class="status-editor">
-              <label class="field">
-                <span>변경할 경기 상태</span>
-                <BaseSelect v-model="progress.statusCode" required>
-                  <option value="" disabled>경기 상태 선택</option>
-                  <option v-for="status in statuses" :key="status.value" :value="status.value">{{ status.label }}</option>
-                </BaseSelect>
-              </label>
-            </div>
-            <div class="action-row">
-              <BaseButton type="submit" size="sm">경기 상태 저장</BaseButton>
-            </div>
-          </form>
-          <form class="work-section" @submit.prevent="saveProgress">
-            <div class="section-head">
-              <div>
-                <h4 class="section-title">현재 이닝</h4>
-              </div>
-              <BaseBadge variant="blue">{{ currentInningLabel }}</BaseBadge>
-            </div>
+          </div>
+          <div class="time-grid">
             <label class="field">
-              <span>변경할 이닝</span>
-              <BaseSelect v-model="selectedHalfInning" required>
-                <option value="" disabled>이닝 선택</option>
-                <option v-for="option in halfInningOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              <span>경기 시작 예정일자</span>
+              <span v-if="readOnly">{{ schedule.date || '-' }}</span>
+              <BaseInput v-else v-model="schedule.date" type="date" required />
+            </label>
+            <label class="field">
+              <span>경기 시작 예정시각</span>
+              <span v-if="readOnly">{{ schedule.time || '-' }}</span>
+              <BaseInput v-else v-model="schedule.time" type="time" required />
+            </label>
+          </div>
+          <div v-if="!readOnly" class="action-row">
+            <BaseButton type="submit" size="sm">예정 시각 저장</BaseButton>
+          </div>
+        </component>
+        <component :is="sectionTag" class="work-section" @submit.prevent="saveStatus">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">경기 상태</h4>
+            </div>
+            <BaseBadge :variant="savedProgress.statusCode === 'IN_PLAY' ? 'green' : 'gray'">{{ statusLabel(savedProgress.statusCode) }}</BaseBadge>
+          </div>
+          <div v-if="!readOnly" class="status-editor">
+            <label class="field">
+              <span>변경할 경기 상태</span>
+              <BaseSelect v-model="progress.statusCode" required>
+                <option value="" disabled>경기 상태 선택</option>
+                <option v-for="status in statuses" :key="status.value" :value="status.value">{{ status.label }}</option>
               </BaseSelect>
             </label>
-            <div class="action-row">
-              <BaseButton type="submit" size="sm">이닝 저장</BaseButton>
+          </div>
+          <div v-if="!readOnly" class="action-row">
+            <BaseButton type="submit" size="sm">경기 상태 저장</BaseButton>
+          </div>
+        </component>
+        <component :is="sectionTag" class="work-section" @submit.prevent="saveProgress">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">현재 이닝</h4>
             </div>
-            <p class="section-desc inning-reset-hint">초·말 또는 이닝 변경 시 B/S/O 초기화</p>
-          </form>
-        </div>
-        <MatchCommentarySection
-          ref="commentarySection"
-          :match-id="match?.id"
-          :current-comment="currentCommentary"
-          :load-current-comment="loadCurrentComment"
-          @current-change="currentCommentary = $event"
-          @dirty-change="commentaryDirty = $event"
-          @busy-change="commentaryBusy = $event"
-          @modal-change="commentaryModalOpen = $event"
-        />
+            <BaseBadge variant="blue">{{ currentInningLabel }}</BaseBadge>
+          </div>
+          <label v-if="!readOnly" class="field">
+            <span>변경할 이닝</span>
+            <BaseSelect v-model="selectedHalfInning" required>
+              <option value="" disabled>이닝 선택</option>
+              <option v-for="option in halfInningOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </BaseSelect>
+          </label>
+          <div v-if="!readOnly" class="action-row">
+            <BaseButton type="submit" size="sm">이닝 저장</BaseButton>
+          </div>
+          <p v-if="!readOnly" class="section-desc inning-reset-hint">초·말 또는 이닝 변경 시 B/S/O 초기화</p>
+        </component>
       </div>
-      <form class="work-section" @submit.prevent="saveScores">
-        <div class="section-head">
-          <div class="inline-section-copy">
-            <h4 class="section-title">이닝별 점수</h4>
-            <p class="section-desc">1–20이닝의 점수를 편집합니다. 빈칸은 미입력, 0은 무득점입니다.</p>
-          </div>
-          <p class="saved-score">저장된 총점 · 원정 {{ savedTotals.awayScore ?? '–' }} / 홈 {{ savedTotals.homeScore ?? '–' }}</p>
+      <MatchCommentarySection
+        ref="commentarySection"
+        :read-only="readOnly"
+        :match-id="match?.id"
+        :current-comment="currentCommentary"
+        :load-current-comment="loadCurrentComment"
+        @current-change="currentCommentary = $event"
+        @dirty-change="commentaryDirty = $event"
+        @busy-change="commentaryBusy = $event"
+        @modal-change="commentaryModalOpen = $event"
+      />
+    </div>
+    <component :is="sectionTag" class="work-section" @submit.prevent="saveScores">
+      <div class="section-head">
+        <div class="inline-section-copy">
+          <h4 class="section-title">이닝별 점수</h4>
+          <p v-if="!readOnly" class="section-desc">1–20이닝의 점수를 편집합니다. 빈칸은 미입력, 0은 무득점입니다.</p>
         </div>
-        <div ref="scoreTables" class="score-tables" :style="scoreTableColumns">
-          <table v-for="innings in inningGroups" :key="innings[0]" class="score-table">
-            <caption :class="{ 'sr-only': inningGroups.length === 1 }">
-              이닝별 점수 {{ innings[0] }}–{{ innings.at(-1) }}회
-            </caption>
-            <colgroup>
-              <col class="team-column" />
-              <col class="total-column" />
-              <col v-for="inning in innings" :key="inning" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col" class="team-cell">팀</th>
-                <th scope="col" class="total-cell">R</th>
-                <th v-for="inning in innings" :key="inning" scope="col" :class="{ current: inning === Number(savedProgress.currentInningNumber) }" :aria-current="inning === Number(savedProgress.currentInningNumber) ? 'true' : undefined">
-                  {{ inning }}
-                  <span v-if="inning === Number(savedProgress.currentInningNumber)" class="sr-only">(현재 이닝)</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="team in teams" :key="team.side">
-                <th scope="row" class="team-cell">
-                  <span>{{ team.side === 'away' ? '원정' : '홈' }}</span>
-                  <strong :title="team.name">{{ team.name }}</strong>
-                </th>
-                <td class="total-cell">{{ total(team.side, inningScores) }}</td>
-                <td v-for="inning in innings" :key="inning" :class="{ current: inning === Number(savedProgress.currentInningNumber) }">
-                  <input v-model="inningScores[inning - 1][team.scoreField]" class="number-input score-input" type="number" min="0" step="1" placeholder="–" :aria-label="`${team.name} ${inning}회 점수`" />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <p class="saved-score">저장된 총점 · 원정 {{ savedTotals.awayScore ?? '–' }} / 홈 {{ savedTotals.homeScore ?? '–' }}</p>
+      </div>
+      <div ref="scoreTables" class="score-tables" :style="scoreTableColumns">
+        <table v-for="innings in inningGroups" :key="innings[0]" class="score-table">
+          <caption :class="{ 'sr-only': inningGroups.length === 1 }">
+            이닝별 점수 {{ innings[0] }}–{{ innings.at(-1) }}회
+          </caption>
+          <colgroup>
+            <col class="team-column" />
+            <col class="total-column" />
+            <col v-for="inning in innings" :key="inning" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" class="team-cell">팀</th>
+              <th scope="col" class="total-cell">R</th>
+              <th v-for="inning in innings" :key="inning" scope="col" :class="{ current: inning === Number(savedProgress.currentInningNumber) }" :aria-current="inning === Number(savedProgress.currentInningNumber) ? 'true' : undefined">
+                {{ inning }}
+                <span v-if="inning === Number(savedProgress.currentInningNumber)" class="sr-only">(현재 이닝)</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="team in teams" :key="team.side">
+              <th scope="row" class="team-cell">
+                <span>{{ team.side === 'away' ? '원정' : '홈' }}</span>
+                <strong :title="team.name">{{ team.name }}</strong>
+              </th>
+              <td class="total-cell">{{ total(team.side, inningScores) }}</td>
+              <td v-for="inning in innings" :key="inning" :class="{ current: inning === Number(savedProgress.currentInningNumber) }">
+                <span v-if="readOnly">{{ inningScores[inning - 1][team.scoreField] || '–' }}</span>
+                <input v-else v-model="inningScores[inning - 1][team.scoreField]" class="number-input score-input" type="number" min="0" step="1" placeholder="–" :aria-label="`${team.name} ${inning}회 점수`" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="!readOnly" class="action-row">
+        <BaseButton type="submit" size="sm">이닝 점수 저장</BaseButton>
+      </div>
+    </component>
+    <component :is="sectionTag" class="work-section" @submit.prevent="saveStatistics">
+      <div class="section-head">
+        <div class="inline-section-copy">
+          <h4 class="section-title">팀별 H / E / B</h4>
+          <p v-if="!readOnly" class="section-desc">각 팀의 안타, 실책, 사사구 수치를 수동으로 보정합니다.</p>
         </div>
-        <div class="action-row">
-          <BaseButton type="submit" size="sm">이닝 점수 저장</BaseButton>
-        </div>
-      </form>
-      <form class="work-section" @submit.prevent="saveStatistics">
-        <div class="section-head">
-          <div class="inline-section-copy">
-            <h4 class="section-title">팀별 H / E / B</h4>
-            <p class="section-desc">각 팀의 안타, 실책, 사사구 수치를 수동으로 보정합니다.</p>
-          </div>
-        </div>
-        <div class="stats-grid stats-heading">
-          <span>팀</span>
-          <span>H · 안타</span>
-          <span>E · 실책</span>
-          <span>B · 사사구</span>
-        </div>
-        <div v-for="team in teams" :key="team.side" class="stats-grid">
-          <strong class="stats-team">
-            <span :title="team.name">{{ team.name }}</span>
-            <small>{{ team.side === 'away' ? '원정' : '홈' }}</small>
-          </strong>
+      </div>
+      <div class="stats-grid stats-heading">
+        <span>팀</span>
+        <span>H · 안타</span>
+        <span>E · 실책</span>
+        <span>B · 사사구</span>
+      </div>
+      <div v-for="team in teams" :key="team.side" class="stats-grid">
+        <strong class="stats-team">
+          <span :title="team.name">{{ team.name }}</span>
+          <small>{{ team.side === 'away' ? '원정' : '홈' }}</small>
+        </strong>
+        <template v-for="(label, stat) in statLabels" :key="stat">
+          <span v-if="readOnly" class="stored-stat">{{ statValue(statistics[team.statsField][stat]) }}</span>
           <input
-            v-for="(label, stat) in statLabels"
-            :key="stat"
+            v-else
             v-model="statistics[team.statsField][stat]"
             class="number-input"
             type="number"
@@ -177,122 +174,147 @@
             placeholder="-"
             :aria-label="`${team.name} ${label}`"
           />
-        </div>
-        <div class="action-row">
-          <BaseButton type="submit" size="sm">H/E/B 저장</BaseButton>
-        </div>
-      </form>
-      <div v-if="detailedBroadcastEnabled && !detailsReady" class="detail-load-error" role="alert">
-        상세 정보를 불러오지 못했습니다. 다시 조회한 뒤 편집할 수 있습니다.
-        <BaseButton variant="outline" size="sm" @click="retryDetailed">상세 다시 조회</BaseButton>
+        </template>
       </div>
-      <fieldset v-show="detailedBroadcastEnabled" id="baseball-detail-editors" class="detail-editors" :disabled="!detailsReady">
-        <legend class="sr-only">상세 중계 편집</legend>
-        <div class="detail-grid">
-          <form class="work-section" @submit.prevent="saveCounts">
-            <div class="section-head">
-              <div>
-                <h4 class="section-title">볼 · 스트라이크 · 아웃</h4>
-                <p class="section-desc">램프를 눌러 카운트를 조정합니다. 초기화 버튼은 볼·스트라이크만 0으로 변경하고 아웃은 유지합니다.</p>
+      <div v-if="!readOnly" class="action-row">
+        <BaseButton type="submit" size="sm">H/E/B 저장</BaseButton>
+      </div>
+    </component>
+    <div v-if="detailedBroadcastEnabled && !detailsReady" class="detail-load-error" role="alert">
+      상세 정보를 불러오지 못했습니다. 다시 조회한 뒤 편집할 수 있습니다.
+      <BaseButton variant="outline" size="sm" @click="retryDetailed">상세 다시 조회</BaseButton>
+    </div>
+    <fieldset v-if="!readOnly || detailedBroadcastEnabled" v-show="detailedBroadcastEnabled" :id="detailEditorsId" class="detail-editors" :disabled="!detailsReady">
+      <legend class="sr-only">{{ readOnly ? '상세 중계' : '상세 중계 편집' }}</legend>
+      <div class="detail-grid">
+        <component :is="sectionTag" class="work-section" @submit.prevent="saveCounts">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">볼 · 스트라이크 · 아웃</h4>
+              <p v-if="!readOnly" class="section-desc">램프를 눌러 카운트를 조정합니다. 초기화 버튼은 볼·스트라이크만 0으로 변경하고 아웃은 유지합니다.</p>
+            </div>
+          </div>
+          <div class="count-board">
+            <div v-for="item in countFields" :key="item.key" class="count-row" role="group" :aria-label="`${item.label} 카운트`" :style="{ '--lamp-color': item.color }">
+              <div class="count-label">
+                <strong>{{ item.code }}</strong>
+                <span>{{ item.label }}</span>
+              </div>
+              <div class="count-lamps">
+                <component
+                  :is="readOnly ? 'span' : 'button'"
+                  v-for="value in item.max"
+                  :key="value"
+                  :type="readOnly ? undefined : 'button'"
+                  class="count-lamp"
+                  :class="{ lit: counts[item.key] >= value }"
+                  :aria-hidden="readOnly ? 'true' : undefined"
+                  :aria-label="readOnly ? undefined : `${item.label} ${value}번째 램프`"
+                  :aria-pressed="readOnly ? undefined : counts[item.key] >= value"
+                  @click="!readOnly && toggleCount(item.key, value)"
+                >
+                  <span class="lamp-core" aria-hidden="true"></span>
+                </component>
+              </div>
+              <output class="count-value" :aria-label="`${item.label} 현재 카운트`">{{ counts[item.key] ?? '–' }}</output>
+            </div>
+          </div>
+          <div v-if="!readOnly" class="action-row">
+            <BaseButton type="submit" size="sm">카운트 저장</BaseButton>
+            <BaseButton type="button" variant="outline" size="sm" @click="resetPitchCounts">카운트 초기화</BaseButton>
+          </div>
+        </component>
+        <component :is="sectionTag" class="work-section" @submit.prevent="saveBases">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">베이스별 주자</h4>
+              <p v-if="!readOnly" class="section-desc">베이스를 누르면 빨간색으로 진루를 표시합니다. 주자명은 선택 입력입니다.</p>
+            </div>
+          </div>
+          <div class="runner-editor">
+            <div class="base-diamond" role="group" aria-label="야구 베이스 배치">
+              <svg class="base-path" viewBox="0 0 240 240" aria-hidden="true">
+                <path d="M120 34 L206 120 L120 206 L34 120 Z" />
+              </svg>
+              <component
+                :is="readOnly ? 'span' : 'button'"
+                v-for="(base, index) in baseStates"
+                :key="index"
+                :type="readOnly ? undefined : 'button'"
+                class="base-marker"
+                :class="[`base-${index + 1}`, { occupied: base.runnerOnBase }]"
+                :aria-hidden="readOnly ? 'true' : undefined"
+                :aria-label="readOnly ? undefined : `${index + 1}루 주자 유무`"
+                :aria-pressed="readOnly ? undefined : base.runnerOnBase"
+                :aria-controls="readOnly ? undefined : `${runnerId}-${index + 1}`"
+                @click="!readOnly && toggleBase(index)"
+              >
+                <span>{{ index + 1 }}루</span>
+              </component>
+              <div class="home-marker">
+                <span>홈</span>
+              </div>
+              <span class="diamond-caption">{{ occupiedBases }}명 진루</span>
+            </div>
+            <div class="runner-fields">
+              <div v-for="(base, index) in baseStates" :key="index" class="runner-field">
+                <div class="runner-label">
+                  <span v-if="readOnly">{{ index + 1 }}루 주자명</span>
+                  <label v-else :for="`${runnerId}-${index + 1}`">{{ index + 1 }}루 주자명</label>
+                  <span :class="{ occupied: base.runnerOnBase }">{{ base.runnerOnBase ? '진루' : '비어 있음' }}</span>
+                </div>
+                <span v-if="readOnly">{{ base.runnerOnBase ? base.runnerName || '-' : '-' }}</span>
+                <BaseInput v-else :id="`${runnerId}-${index + 1}`" v-model="base.runnerName" :disabled="!base.runnerOnBase" :placeholder="base.runnerOnBase ? '주자명 (선택)' : '베이스를 눌러 진루 표시'" />
               </div>
             </div>
-            <div class="count-board">
-              <div v-for="item in countFields" :key="item.key" class="count-row" role="group" :aria-label="`${item.label} 카운트`" :style="{ '--lamp-color': item.color }">
-                <div class="count-label">
-                  <strong>{{ item.code }}</strong>
-                  <span>{{ item.label }}</span>
-                </div>
-                <div class="count-lamps">
-                  <button v-for="value in item.max" :key="value" type="button" class="count-lamp" :class="{ lit: counts[item.key] >= value }" :aria-label="`${item.label} ${value}번째 램프`" :aria-pressed="counts[item.key] >= value" @click="toggleCount(item.key, value)">
-                    <span class="lamp-core" aria-hidden="true">
-                    </span>
-                  </button>
-                </div>
-                <output class="count-value" :aria-label="`${item.label} 현재 카운트`">{{ counts[item.key] ?? '–' }}</output>
+          </div>
+          <div v-if="!readOnly" class="action-row">
+            <BaseButton type="submit" size="sm">주자 정보 저장</BaseButton>
+          </div>
+        </component>
+        <section class="work-section">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">현재 투수 · 타자</h4>
+              <p v-if="!readOnly" class="section-desc">현재 투수와 타자의 이름을 직접 입력합니다.</p>
+            </div>
+          </div>
+          <div class="player-grid">
+            <component :is="sectionTag" class="player-form" @submit.prevent="savePitcher">
+              <label class="field">
+                <span>투수 · {{ pitcherTeam }}</span>
+                <span v-if="readOnly">{{ pitcher || '-' }}</span>
+                <BaseInput v-else v-model="pitcher" placeholder="현재 투수명" />
+              </label>
+              <div v-if="!readOnly" class="action-row">
+                <BaseButton type="submit" size="sm">투수 저장</BaseButton>
               </div>
-            </div>
-            <div class="action-row">
-              <BaseButton type="submit" size="sm">카운트 저장</BaseButton>
-              <BaseButton type="button" variant="outline" size="sm" @click="resetPitchCounts">카운트 초기화</BaseButton>
-            </div>
-          </form>
-          <form class="work-section" @submit.prevent="saveBases">
-            <div class="section-head">
-              <div>
-                <h4 class="section-title">베이스별 주자</h4>
-                <p class="section-desc">베이스를 누르면 빨간색으로 진루를 표시합니다. 주자명은 선택 입력입니다.</p>
+            </component>
+            <component :is="sectionTag" class="player-form" @submit.prevent="saveBatter">
+              <label class="field">
+                <span>타자 · {{ batterTeam }}</span>
+                <span v-if="readOnly">{{ batter || '-' }}</span>
+                <BaseInput v-else v-model="batter" placeholder="현재 타자명" />
+              </label>
+              <div v-if="!readOnly" class="action-row">
+                <BaseButton type="submit" size="sm">타자 저장</BaseButton>
               </div>
-            </div>
-            <div class="runner-editor">
-              <div class="base-diamond" role="group" aria-label="야구 베이스 배치">
-                <svg class="base-path" viewBox="0 0 240 240" aria-hidden="true">
-                  <path d="M120 34 L206 120 L120 206 L34 120 Z" />
-                </svg>
-                <button v-for="(base, index) in baseStates" :key="index" type="button" class="base-marker" :class="[`base-${index + 1}`, { occupied: base.runnerOnBase }]" :aria-label="`${index + 1}루 주자 유무`" :aria-pressed="base.runnerOnBase" :aria-controls="`baseball-runner-${index + 1}`" @click="toggleBase(index)">
-                  <span>{{ index + 1 }}루</span>
-                </button>
-                <div class="home-marker">
-                  <span>홈</span>
-                </div>
-                <span class="diamond-caption">{{ occupiedBases }}명 진루</span>
-              </div>
-              <div class="runner-fields">
-                <div v-for="(base, index) in baseStates" :key="index" class="runner-field">
-                  <div class="runner-label">
-                    <label :for="`baseball-runner-${index + 1}`">{{ index + 1 }}루 주자명</label>
-                    <span :class="{ occupied: base.runnerOnBase }">{{ base.runnerOnBase ? '진루' : '비어 있음' }}</span>
-                  </div>
-                  <BaseInput :id="`baseball-runner-${index + 1}`" v-model="base.runnerName" :disabled="!base.runnerOnBase" :placeholder="base.runnerOnBase ? '주자명 (선택)' : '베이스를 눌러 진루 표시'" />
-                </div>
-              </div>
-            </div>
-            <div class="action-row">
-              <BaseButton type="submit" size="sm">주자 정보 저장</BaseButton>
-            </div>
-          </form>
-          <section class="work-section">
-            <div class="section-head">
-              <div>
-                <h4 class="section-title">현재 투수 · 타자</h4>
-                <p class="section-desc">현재 투수와 타자의 이름을 직접 입력합니다.</p>
-              </div>
-            </div>
-            <div class="player-grid">
-              <form class="player-form" @submit.prevent="savePitcher">
-                <label class="field">
-                  <span>투수 · {{ pitcherTeam }}</span>
-                  <BaseInput v-model="pitcher" placeholder="현재 투수명" />
-                </label>
-                <div class="action-row">
-                  <BaseButton type="submit" size="sm">투수 저장</BaseButton>
-                </div>
-              </form>
-              <form class="player-form" @submit.prevent="saveBatter">
-                <label class="field">
-                  <span>타자 · {{ batterTeam }}</span>
-                  <BaseInput v-model="batter" placeholder="현재 타자명" />
-                </label>
-                <div class="action-row">
-                  <BaseButton type="submit" size="sm">타자 저장</BaseButton>
-                </div>
-              </form>
-            </div>
-          </section>
-        </div>
-      </fieldset>
+            </component>
+          </div>
+        </section>
+      </div>
     </fieldset>
-    <AdminUnsavedChangesModal :action="pendingAction" :return-focus="pendingTrigger" @confirm="confirmDiscard" @cancel="cancelDiscard" />
-  </MatchBroadcastModal>
+  </fieldset>
+  <AdminUnsavedChangesModal v-if="!readOnly" :action="pendingAction" :return-focus="pendingTrigger" @confirm="confirmDiscard" @cancel="cancelDiscard" />
 </template>
 
 <script setup>
 import { useAdminConfirm } from '@/composables/useAdminConfirm'
 import AdminUnsavedChangesModal from '@/components/admin/AdminUnsavedChangesModal.vue'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
-import MatchBroadcastModal from './components/MatchBroadcastModal.vue'
 import MatchCommentarySection from './components/MatchCommentarySection.vue'
 
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import {
   getBaseballMatchDetail, updateBaseballScheduledStartAt, updateBaseballStatus,
   updateBaseballHalfInning, updateBaseballInningScores, updateBaseballStatistics,
@@ -302,13 +324,17 @@ import {
 
 const props = defineProps({
   match: { type: Object, default: null },
-  returnFocus: { type: Object, default: null },
+  readOnly: Boolean,
+  detail: { type: Object, default: null },
 })
 const emit = defineEmits(['close', 'match-updated'])
+const sectionTag = props.readOnly ? 'section' : 'form'
+const detailTitleId = useId()
+const detailEditorsId = useId()
+const runnerId = useId()
 let generation = 0
 const homeTeamName = computed(() => props.match?.homeTeam?.name || '홈팀')
 const awayTeamName = computed(() => props.match?.awayTeam?.name || '원정팀')
-const matchLeague = computed(() => props.match?.leagueName || '-')
 const teams = computed(() => [{ side: 'away', scoreField: 'awayScore', statsField: 'awayStats', name: awayTeamName.value }, { side: 'home', scoreField: 'homeScore', statsField: 'homeStats', name: homeTeamName.value }])
 const statuses = ref([])
 const halfInningOptions = ref([])
@@ -396,11 +422,18 @@ const hasUnsavedChanges = computed(() => loaded.value && (
 ))
 
 const { pendingAction, pendingTrigger, requestDiscard, confirmDiscard, cancelDiscard } = useUnsavedChangesGuard(hasUnsavedChanges, panelBusy)
-defineExpose({ requestSwitch: (work, event) => {
-  if (commentaryModalOpen.value) return
-  return requestDiscard('switch', work, event)
-} })
+defineExpose({
+  panelBusy,
+  refreshing: computed(() => busy.value === 'load'),
+  closePanel,
+  refreshMatch,
+  requestSwitch(work, event) {
+    if (commentaryModalOpen.value) return
+    return requestDiscard('switch', work, event)
+  },
+})
 
+function statValue(value) { return value === '' ? '-' : value }
 function inputValue(value) { return value == null ? '' : String(value) }
 function teamStats(stats) {
   return Object.fromEntries(
@@ -489,7 +522,7 @@ async function loadCurrentComment(matchId) {
 // One operation at a time prevents a count save from racing an inning reset.
 // A generation guard discards responses after closing or selecting another match.
 async function run(key, work) {
-  if (panelBusy.value || !props.match?.id) return
+  if (props.readOnly || panelBusy.value || !props.match?.id) return
   const current = generation
   const matchId = props.match.id
   const isCurrent = () => generation === current
@@ -521,6 +554,7 @@ function applyFullDetail(response) {
   detailsReady.value = data.detailedBroadcastEnabled
   persisted.value = snapshot()
   loaded.value = true
+  if (props.readOnly) return
   publishPatch({ startDate: data.schedule.date, startTime: data.schedule.time,
     status: data.progress.statusCode, statusName: response.statusName || statusLabel(data.progress.statusCode),
     homeScore: data.totals.homeScore, awayScore: data.totals.awayScore })
@@ -689,23 +723,42 @@ function closePanel(event) {
   if (commentaryModalOpen.value) return
   return requestDiscard('close', () => emit('close'), event)
 }
-watch(() => props.match?.id, () => {
-  generation += 1
-  busy.value = ''
-  loaded.value = false
-  detailsReady.value = false
-  currentCommentary.value = null
-  commentaryDirty.value = false
-  commentaryBusy.value = false
-  commentaryModalOpen.value = false
-  fetchDetail()
-}, { immediate: true })
+if (props.readOnly) {
+  watch(() => props.detail, (detail) => {
+    if (detail) applyFullDetail(detail)
+    else loaded.value = false
+  }, { immediate: true })
+} else {
+  watch(() => props.match?.id, () => {
+    generation += 1
+    busy.value = ''
+    loaded.value = false
+    detailsReady.value = false
+    currentCommentary.value = null
+    commentaryDirty.value = false
+    commentaryBusy.value = false
+    commentaryModalOpen.value = false
+    fetchDetail()
+  }, { immediate: true })
+}
 onBeforeUnmount(() => {
   generation += 1
 })
 </script>
 
 <style scoped>
+.panel-read-only .stored-stat {
+  text-align: center;
+}
+
+.panel-read-only :is(.count-lamp, .base-marker) {
+  cursor: default;
+  pointer-events: none;
+}
+
+.panel-read-only .runner-label > span:first-child {
+  color: var(--admin-color-text-body);
+}
 /* admin-ui-system.md의 공통 중계 패널 규칙을 따른다.
 램프와 빨간 베이스는 야구 전용 상태 표시이며 전역 색상 의미를 바꾸지 않는다. */
 .detail-editors { margin: 0; padding: 0; border: 0; min-width: 0; }

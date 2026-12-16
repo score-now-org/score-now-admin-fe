@@ -1,380 +1,379 @@
 <template>
-  <MatchBroadcastModal
-    :title="`${homeTeamName} vs ${awayTeamName}`"
-    :league="matchLeague"
-    :return-focus="returnFocus"
-    :busy="panelBusy"
-    :refreshing="isWorking('refresh')"
-    chat-available
-    @close="closePanel"
-    @refresh="refreshMatch"
-    @chat="openChatModal"
-  >
-    <p v-if="!panelLoaded && isWorking('detail')" role="status">중계 정보를 불러오는 중입니다.</p>
-    <p v-if="detailError" class="panel-error" role="alert">{{ detailError }}</p>
-    <fieldset class="panel-body" :disabled="panelBusy || !panelLoaded">
-      <div class="soccer-main">
-        <div class="soccer-progress">
-          <div class="soccer-setup">
-            <section class="work-section">
-              <div class="section-head">
-                <div>
-                  <h4 class="section-title">경기 예정 시각</h4>
-                </div>
-              </div>
-
-              <div class="time-grid">
-                <label class="form-row">
-                  <span class="form-label">경기 시작 예정일자</span>
-                  <BaseInput v-model="timeForm.startDate" type="date" />
-                </label>
-                <label class="form-row">
-                  <span class="form-label">경기 시작 예정시각</span>
-                  <BaseInput v-model="timeForm.startTime" type="time" />
-                </label>
-              </div>
-
-              <div class="action-row">
-                <BaseButton
-                  variant="primary"
-                  size="sm"
-                  :disabled="isWorking('schedule')"
-                  @click="requestAction('schedule', $event)"
-                >
-                  {{ buttonLabel('schedule', '예정 시각 저장') }}
-                </BaseButton>
-              </div>
-            </section>
-
-            <section class="work-section">
-              <div class="section-head">
-                <div>
-                  <h4 class="section-title">경기 상태</h4>
-                </div>
-                <BaseBadge :variant="statusBadgeVariant(timeForm.status)">
-                  {{ statusLabel(timeForm.status) }}
-                </BaseBadge>
-              </div>
-
-              <div class="status-editor">
-                <label class="form-row">
-                  <span class="form-label">변경할 경기 상태</span>
-                  <BaseSelect v-model="timeForm.status">
-                    <option
-                      v-for="status in statusOptions"
-                      :key="status.value"
-                      :value="status.value"
-                    >
-                      {{ status.label }}
-                    </option>
-                  </BaseSelect>
-                </label>
-              </div>
-
-              <div class="action-row">
-                <BaseButton
-                  variant="primary"
-                  size="sm"
-                  :disabled="isWorking('status')"
-                  @click="requestAction('status', $event)"
-                >
-                  {{ buttonLabel('status', '경기 상태 저장') }}
-                </BaseButton>
-              </div>
-            </section>
-          </div>
-
-          <section class="work-section" aria-labelledby="soccer-clock-title">
-            <div class="clock-editors">
-              <div class="clock-and-extra-time">
-                <div>
-                  <div class="subsection-head">
-                    <div>
-                      <h4 id="soccer-clock-title" class="section-title">경기 시계</h4>
-                    </div>
-                    <BaseBadge :variant="footballClock.running ? 'green' : 'gray'">
-                      {{ clockRunningLabel }}
-                    </BaseBadge>
-                  </div>
-
-                  <div class="clock-overview" :class="{ running: footballClock.running }">
-                    <div
-                      class="clock-phase-summary"
-                      :class="{ ended: footballClock.phaseCode === 'FULL_TIME' }"
-                    >
-                      <span>현재 Phase</span>
-                      <strong>{{ currentPhaseLabel }}</strong>
-                    </div>
-                    <div class="clock-elapsed-summary">
-                      <span>현재 경과시간</span>
-                      <strong>{{ formattedClockElapsed }}</strong>
-                    </div>
-                  </div>
-
-                  <div class="clock-meta-grid">
-                    <div>
-                      <span>기준 경과시간</span>
-                      <strong>{{ formattedClockBaseElapsed }}</strong>
-                    </div>
-                    <div>
-                      <span>기준시각</span>
-                      <strong>{{ clockReferenceText }}</strong>
-                    </div>
-                  </div>
-
-                  <div class="clock-correction-card">
-                    <div class="clock-correction-controls" role="group" aria-label="Phase 경과시간 보정">
-                      <label class="clock-correction-field">
-                        <input
-                          v-model.number="clockCorrectionForm.elapsedMinutes"
-                          aria-label="Phase 경과시간 보정 분"
-                          type="number"
-                          min="0"
-                          step="1"
-                          :disabled="!clockInitialized"
-                        />
-                        <span>분</span>
-                      </label>
-                      <label class="clock-correction-field">
-                        <input
-                          v-model.number="clockCorrectionForm.elapsedSeconds"
-                          aria-label="Phase 경과시간 보정 초"
-                          type="number"
-                          min="0"
-                          max="59"
-                          step="1"
-                          :disabled="!clockInitialized"
-                        />
-                        <span>초</span>
-                      </label>
-                      <BaseButton
-                        variant="primary"
-                        size="sm"
-                        :disabled="!clockInitialized || clockActionWorking"
-                        @click="requestAction('clockCorrection', $event)"
-                      >
-                        {{ isWorking('clockCorrection') ? '보정중' : '시간 보정' }}
-                      </BaseButton>
-                    </div>
-                  </div>
-
-                  <div class="action-row">
-                    <BaseButton
-                      v-if="footballClock.running"
-                      variant="warn"
-                      size="sm"
-                      :disabled="!clockInitialized || clockActionWorking"
-                      @click="requestAction('clockPause', $event)"
-                    >
-                      {{ isWorking('clockPause') ? '처리중' : '타이머 일시정지' }}
-                    </BaseButton>
-                    <BaseButton
-                      v-else
-                      variant="secondary"
-                      size="sm"
-                      class="panel-action-btn"
-                      :disabled="!canResumeClock || clockActionWorking"
-                      @click="requestAction('clockResume', $event)"
-                    >
-                      {{ isWorking('clockResume') ? '처리중' : '타이머 재개' }}
-                    </BaseButton>
-                    <span v-if="!clockInitialized" class="clock-action-hint">
-                      경기 Phase를 먼저 시작해 주세요.
-                    </span>
-                    <span v-else-if="!footballClock.running && !canResumeClock" class="clock-action-hint">
-                      현재 Phase 또는 경기 상태에서는 타이머를 재개할 수 없습니다.
-                    </span>
-                  </div>
-                </div>
-
-                <div class="extra-time-editor">
-                  <div class="subsection-head">
-                    <div>
-                      <h5 class="subsection-title">추가시간</h5>
-                    </div>
-                  </div>
-
-                  <div class="extra-time-controls">
-                    <div class="extra-time-grid">
-                      <label
-                        v-for="field in extraTimeFields"
-                        :key="field.key"
-                        class="extra-time-field"
-                      >
-                        <span>{{ field.label }}</span>
-                        <div class="extra-time-input-wrap">
-                          <input
-                            v-model.number="timeForm.extraTime[field.key]"
-                            class="extra-time-input"
-                            type="number"
-                            min="0"
-                          />
-                          <span>분</span>
-                        </div>
-                      </label>
-                    </div>
-
-                    <div class="action-row">
-                      <BaseButton
-                        variant="primary"
-                        size="sm"
-                        :disabled="isWorking('extraTime')"
-                        @click="requestAction('extraTime', $event)"
-                      >
-                        {{ buttonLabel('extraTime', '추가시간 저장') }}
-                      </BaseButton>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <div class="subsection-head">
-                  <div>
-                    <h5 class="subsection-title">경기 Phase 전환</h5>
-                    <p class="section-desc">Phase 전환 시 기준시각은 현재 시각, 경과시간은 0초로 초기화됩니다.</p>
-                  </div>
-                </div>
-
-                <div class="option-card clock-state-card">
-                  <div class="radio-grid" role="group" aria-label="전환할 Phase">
-                    <label
-                      v-for="clockState in soccerClockStateOptions"
-                      :key="clockState.value"
-                      class="radio-option"
-                      :class="{
-                        selected: timeForm.clockState === clockState.value,
-                        'ending-phase': clockState.value === 'FULL_TIME',
-                      }"
-                    >
-                      <input
-                        v-model="timeForm.clockState"
-                        name="soccer-clock-state"
-                        type="radio"
-                        :value="clockState.value"
-                      />
-                      <span>{{ clockState.label }}</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div class="action-row">
-                  <BaseButton
-                    variant="primary"
-                    size="sm"
-                    :disabled="!canTransitionPhase || clockActionWorking"
-                    @click="requestAction('clockState', $event)"
-                  >
-                    {{ isWorking('clockState') ? '전환중' : '선택 Phase 시작/전환' }}
-                  </BaseButton>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <div class="soccer-score-and-commentary">
+  <p v-if="!panelLoaded && isWorking('detail')" role="status">중계 정보를 불러오는 중입니다.</p>
+  <p v-if="detailError" class="panel-error" role="alert">{{ detailError }}</p>
+  <fieldset v-if="!readOnly || panelLoaded" class="panel-body" :class="{ 'panel-read-only': readOnly }" :aria-label="readOnly ? '축구 경기 상세' : undefined" :disabled="panelBusy || !panelLoaded">
+    <div class="soccer-main">
+      <div class="soccer-progress">
+        <div class="soccer-setup">
           <section class="work-section">
             <div class="section-head">
               <div>
-                <h4 class="section-title">점수</h4>
+                <h4 class="section-title">경기 예정 시각</h4>
               </div>
             </div>
 
-            <div class="score-editor">
-              <label class="score-team">
-                <span class="team-title-stack">
-                  <span class="side-label home-label">홈</span>
-                  <span class="score-team-name" :title="homeTeamName">{{ homeTeamName }}</span>
-                </span>
-                <input v-model.number="scoreForm.homeScore" class="score-input-lg" type="number" min="0" />
+            <div class="time-grid">
+              <label class="form-row">
+                <span class="form-label">경기 시작 예정일자</span>
+                <span v-if="readOnly">{{ timeForm.startDate || '-' }}</span>
+                <BaseInput v-else v-model="timeForm.startDate" type="date" />
               </label>
-              <div class="score-vs">VS</div>
-              <label class="score-team">
-                <span class="team-title-stack">
-                  <span class="side-label away-label">어웨이</span>
-                  <span class="score-team-name" :title="awayTeamName">{{ awayTeamName }}</span>
-                </span>
-                <input v-model.number="scoreForm.awayScore" class="score-input-lg" type="number" min="0" />
+              <label class="form-row">
+                <span class="form-label">경기 시작 예정시각</span>
+                <span v-if="readOnly">{{ timeForm.startTime || '-' }}</span>
+                <BaseInput v-else v-model="timeForm.startTime" type="time" />
               </label>
-
             </div>
 
-            <div class="action-row">
+            <div v-if="!readOnly" class="action-row">
               <BaseButton
                 variant="primary"
                 size="sm"
-                :disabled="isWorking('score')"
-                @click="requestAction('score', $event)"
+                :disabled="isWorking('schedule')"
+                @click="requestAction('schedule', $event)"
               >
-                {{ buttonLabel('score', '일반 점수 저장') }}
+                {{ buttonLabel('schedule', '예정 시각 저장') }}
               </BaseButton>
-            </div>
-
-            <div v-if="isPenaltyShootoutPhase" class="penalty-score-section">
-              <div class="subsection-head">
-                <div>
-                  <h5 class="subsection-title">승부차기 점수</h5>
-                  <p class="section-desc">승부차기 Phase에서 기록된 점수를 별도로 저장합니다.</p>
-                </div>
-              </div>
-
-              <div class="penalty-row">
-                <span class="penalty-team-name">{{ homeTeamName }}</span>
-                <input v-model.number="scoreForm.homePenaltyScore" :aria-label="`${homeTeamName} 승부차기 점수`" class="penalty-inline-input" type="number" min="0" />
-                <span class="penalty-sep">:</span>
-                <input v-model.number="scoreForm.awayPenaltyScore" :aria-label="`${awayTeamName} 승부차기 점수`" class="penalty-inline-input" type="number" min="0" />
-                <span class="penalty-team-name away">{{ awayTeamName }}</span>
-              </div>
-
-              <div class="action-row">
-                <BaseButton
-                  variant="primary"
-                  size="sm"
-                  :disabled="isWorking('shootOutScore')"
-                  @click="requestAction('shootOutScore', $event)"
-                >
-                  {{ buttonLabel('shootOutScore', '승부차기 점수 저장') }}
-                </BaseButton>
-              </div>
             </div>
           </section>
 
-          <MatchCommentarySection
-            ref="commentarySection"
-            :match-id="match?.id"
-            :current-comment="currentCommentary"
-            :load-current-comment="loadCurrentComment"
-            @current-change="currentCommentary = $event"
-            @dirty-change="commentaryDirty = $event"
-            @busy-change="commentaryBusy = $event"
-            @modal-change="commentaryModalOpen = $event"
-          />
+          <section class="work-section">
+            <div class="section-head">
+              <div>
+                <h4 class="section-title">경기 상태</h4>
+              </div>
+              <BaseBadge :variant="statusBadgeVariant(timeForm.status)">
+                {{ statusLabel(timeForm.status) }}
+              </BaseBadge>
+            </div>
+
+            <div v-if="!readOnly" class="status-editor">
+              <label class="form-row">
+                <span class="form-label">변경할 경기 상태</span>
+                <BaseSelect v-model="timeForm.status">
+                  <option
+                    v-for="status in statusOptions"
+                    :key="status.value"
+                    :value="status.value"
+                  >
+                    {{ status.label }}
+                  </option>
+                </BaseSelect>
+              </label>
+            </div>
+
+            <div v-if="!readOnly" class="action-row">
+              <BaseButton
+                variant="primary"
+                size="sm"
+                :disabled="isWorking('status')"
+                @click="requestAction('status', $event)"
+              >
+                {{ buttonLabel('status', '경기 상태 저장') }}
+              </BaseButton>
+            </div>
+          </section>
+        </div>
+
+        <section class="work-section" :aria-labelledby="clockTitleId">
+          <div class="clock-editors">
+            <div class="clock-and-extra-time">
+              <div>
+                <div class="subsection-head">
+                  <div>
+                    <h4 :id="clockTitleId" class="section-title">경기 시계</h4>
+                  </div>
+                  <BaseBadge :variant="footballClock.running ? 'green' : 'gray'">
+                    {{ clockRunningLabel }}
+                  </BaseBadge>
+                </div>
+
+                <div class="clock-overview" :class="{ running: footballClock.running }">
+                  <div
+                    class="clock-phase-summary"
+                    :class="{ ended: footballClock.phaseCode === 'FULL_TIME' }"
+                  >
+                    <span>현재 Phase</span>
+                    <strong>{{ currentPhaseLabel }}</strong>
+                  </div>
+                  <div class="clock-elapsed-summary">
+                    <span>현재 경과시간</span>
+                    <strong>{{ formattedClockElapsed }}</strong>
+                  </div>
+                </div>
+
+                <div class="clock-meta-grid">
+                  <div>
+                    <span>기준 경과시간</span>
+                    <strong>{{ formattedClockBaseElapsed }}</strong>
+                  </div>
+                  <div>
+                    <span>기준시각</span>
+                    <strong>{{ clockReferenceText }}</strong>
+                  </div>
+                </div>
+
+                <div v-if="!readOnly" class="clock-correction-card">
+                  <div class="clock-correction-controls" role="group" aria-label="Phase 경과시간 보정">
+                    <label class="clock-correction-field">
+                      <input
+                        v-model.number="clockCorrectionForm.elapsedMinutes"
+                        aria-label="Phase 경과시간 보정 분"
+                        type="number"
+                        min="0"
+                        step="1"
+                        :disabled="!clockInitialized"
+                      />
+                      <span>분</span>
+                    </label>
+                    <label class="clock-correction-field">
+                      <input
+                        v-model.number="clockCorrectionForm.elapsedSeconds"
+                        aria-label="Phase 경과시간 보정 초"
+                        type="number"
+                        min="0"
+                        max="59"
+                        step="1"
+                        :disabled="!clockInitialized"
+                      />
+                      <span>초</span>
+                    </label>
+                    <BaseButton
+                      variant="primary"
+                      size="sm"
+                      :disabled="!clockInitialized || clockActionWorking"
+                      @click="requestAction('clockCorrection', $event)"
+                    >
+                      {{ isWorking('clockCorrection') ? '보정중' : '시간 보정' }}
+                    </BaseButton>
+                  </div>
+                </div>
+
+                <div v-if="!readOnly" class="action-row">
+                  <BaseButton
+                    v-if="footballClock.running"
+                    variant="warn"
+                    size="sm"
+                    :disabled="!clockInitialized || clockActionWorking"
+                    @click="requestAction('clockPause', $event)"
+                  >
+                    {{ isWorking('clockPause') ? '처리중' : '타이머 일시정지' }}
+                  </BaseButton>
+                  <BaseButton
+                    v-else
+                    variant="secondary"
+                    size="sm"
+                    class="panel-action-btn"
+                    :disabled="!canResumeClock || clockActionWorking"
+                    @click="requestAction('clockResume', $event)"
+                  >
+                    {{ isWorking('clockResume') ? '처리중' : '타이머 재개' }}
+                  </BaseButton>
+                  <span v-if="!clockInitialized" class="clock-action-hint">
+                    경기 Phase를 먼저 시작해 주세요.
+                  </span>
+                  <span v-else-if="!footballClock.running && !canResumeClock" class="clock-action-hint">
+                    현재 Phase 또는 경기 상태에서는 타이머를 재개할 수 없습니다.
+                  </span>
+                </div>
+              </div>
+
+              <div class="extra-time-editor">
+                <div class="subsection-head">
+                  <div>
+                    <h5 class="subsection-title">추가시간</h5>
+                  </div>
+                </div>
+
+                <div class="extra-time-controls">
+                  <div class="extra-time-grid">
+                    <label
+                      v-for="field in extraTimeFields"
+                      :key="field.key"
+                      class="extra-time-field"
+                    >
+                      <span>{{ field.label }}</span>
+                      <div class="extra-time-input-wrap">
+                        <span v-if="readOnly">{{ timeForm.extraTime[field.key] }}</span>
+                        <input
+                          v-else
+                          v-model.number="timeForm.extraTime[field.key]"
+                          class="extra-time-input"
+                          type="number"
+                          min="0"
+                        />
+                        <span>분</span>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div v-if="!readOnly" class="action-row">
+                    <BaseButton
+                      variant="primary"
+                      size="sm"
+                      :disabled="isWorking('extraTime')"
+                      @click="requestAction('extraTime', $event)"
+                    >
+                      {{ buttonLabel('extraTime', '추가시간 저장') }}
+                    </BaseButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="!readOnly">
+              <div class="subsection-head">
+                <div>
+                  <h5 class="subsection-title">경기 Phase 전환</h5>
+                  <p class="section-desc">Phase 전환 시 기준시각은 현재 시각, 경과시간은 0초로 초기화됩니다.</p>
+                </div>
+              </div>
+
+              <div class="option-card clock-state-card">
+                <div class="radio-grid" role="group" aria-label="전환할 Phase">
+                  <label
+                    v-for="clockState in soccerClockStateOptions"
+                    :key="clockState.value"
+                    class="radio-option"
+                    :class="{
+                      selected: timeForm.clockState === clockState.value,
+                      'ending-phase': clockState.value === 'FULL_TIME',
+                    }"
+                  >
+                    <input
+                      v-model="timeForm.clockState"
+                      name="soccer-clock-state"
+                      type="radio"
+                      :value="clockState.value"
+                    />
+                    <span>{{ clockState.label }}</span>
+                  </label>
+                </div>
+              </div>
+
+              <div v-if="!readOnly" class="action-row">
+                <BaseButton
+                  variant="primary"
+                  size="sm"
+                  :disabled="!canTransitionPhase || clockActionWorking"
+                  @click="requestAction('clockState', $event)"
+                >
+                  {{ isWorking('clockState') ? '전환중' : '선택 Phase 시작/전환' }}
+                </BaseButton>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="soccer-score-and-commentary">
+        <section class="work-section">
+          <div class="section-head">
+            <div>
+              <h4 class="section-title">점수</h4>
+            </div>
+          </div>
+
+          <div class="score-editor">
+            <label class="score-team">
+              <span class="team-title-stack">
+                <span class="side-label home-label">홈</span>
+                <span class="score-team-name" :title="homeTeamName">{{ homeTeamName }}</span>
+              </span>
+              <span v-if="readOnly" class="score-input-lg stored-value">{{ scoreForm.homeScore }}</span>
+              <input v-else v-model.number="scoreForm.homeScore" class="score-input-lg" type="number" min="0" />
+            </label>
+            <div class="score-vs">VS</div>
+            <label class="score-team">
+              <span class="team-title-stack">
+                <span class="side-label away-label">어웨이</span>
+                <span class="score-team-name" :title="awayTeamName">{{ awayTeamName }}</span>
+              </span>
+              <span v-if="readOnly" class="score-input-lg stored-value">{{ scoreForm.awayScore }}</span>
+              <input v-else v-model.number="scoreForm.awayScore" class="score-input-lg" type="number" min="0" />
+            </label>
+
+          </div>
+
+          <div v-if="!readOnly" class="action-row">
+            <BaseButton
+              variant="primary"
+              size="sm"
+              :disabled="isWorking('score')"
+              @click="requestAction('score', $event)"
+            >
+              {{ buttonLabel('score', '일반 점수 저장') }}
+            </BaseButton>
+          </div>
+
+          <div v-if="isPenaltyShootoutPhase" class="penalty-score-section">
+            <div class="subsection-head">
+              <div>
+                <h5 class="subsection-title">승부차기 점수</h5>
+                <p v-if="!readOnly" class="section-desc">승부차기 Phase에서 기록된 점수를 별도로 저장합니다.</p>
+              </div>
+            </div>
+
+            <div class="penalty-row">
+              <span class="penalty-team-name">{{ homeTeamName }}</span>
+              <span v-if="readOnly" class="penalty-inline-input stored-value">{{ scoreForm.homePenaltyScore }}</span>
+              <input v-else v-model.number="scoreForm.homePenaltyScore" :aria-label="`${homeTeamName} 승부차기 점수`" class="penalty-inline-input" type="number" min="0" />
+              <span class="penalty-sep">:</span>
+              <span v-if="readOnly" class="penalty-inline-input stored-value">{{ scoreForm.awayPenaltyScore }}</span>
+              <input v-else v-model.number="scoreForm.awayPenaltyScore" :aria-label="`${awayTeamName} 승부차기 점수`" class="penalty-inline-input" type="number" min="0" />
+              <span class="penalty-team-name away">{{ awayTeamName }}</span>
+            </div>
+
+            <div v-if="!readOnly" class="action-row">
+              <BaseButton
+                variant="primary"
+                size="sm"
+                :disabled="isWorking('shootOutScore')"
+                @click="requestAction('shootOutScore', $event)"
+              >
+                {{ buttonLabel('shootOutScore', '승부차기 점수 저장') }}
+              </BaseButton>
+            </div>
+          </div>
+        </section>
+
+        <MatchCommentarySection
+          ref="commentarySection"
+            :read-only="readOnly"
+          :match-id="match?.id"
+          :current-comment="currentCommentary"
+          :load-current-comment="loadCurrentComment"
+          @current-change="currentCommentary = $event"
+          @dirty-change="commentaryDirty = $event"
+          @busy-change="commentaryBusy = $event"
+          @modal-change="commentaryModalOpen = $event"
+        />
+      </div>
+    </div>
+
+    <component :is="readOnly ? 'section' : 'form'" class="work-section soccer-stats" @submit.prevent>
+      <div class="section-head">
+        <div>
+          <h4 class="section-title">경기 스탯</h4>
         </div>
       </div>
 
-      <form class="work-section soccer-stats" @submit.prevent>
-        <div class="section-head">
-          <div>
-            <h4 class="section-title">경기 스탯</h4>
-          </div>
+      <div class="stats-table" role="region" :aria-label="readOnly ? '경기 스탯' : '경기 스탯 편집'" tabindex="0">
+        <div class="stats-row stats-header">
+          <span>구분</span>
+          <span
+            v-for="stat in statFields"
+            :key="stat.key"
+          >
+            {{ stat.label }}
+          </span>
         </div>
-
-        <div class="stats-table" role="region" aria-label="경기 스탯 편집" tabindex="0">
-          <div class="stats-row stats-header">
-            <span>구분</span>
-            <span
-              v-for="stat in statFields"
-              :key="stat.key"
-            >
-              {{ stat.label }}
-            </span>
-          </div>
-          <div class="stats-row">
-            <span class="stats-team-name"><span :title="homeTeamName">{{ homeTeamName }}</span></span>
+        <div class="stats-row">
+          <span class="stats-team-name"><span :title="homeTeamName">{{ homeTeamName }}</span></span>
+          <template v-for="stat in statFields" :key="`home-${stat.key}`">
+            <span v-if="readOnly" class="stat-input stored-value">{{ statsForm.home[stat.key] === '' ? '-' : statsForm.home[stat.key] }}</span>
             <input
-              v-for="stat in statFields"
-              :key="`home-${stat.key}`"
+              v-else
               v-model.number="statsForm.home[stat.key]"
               class="stat-input"
               type="number"
@@ -383,12 +382,14 @@
               placeholder="-"
               :aria-label="`${homeTeamName} ${stat.label}`"
             />
-          </div>
-          <div class="stats-row">
-            <span class="stats-team-name"><span :title="awayTeamName">{{ awayTeamName }}</span></span>
+          </template>
+        </div>
+        <div class="stats-row">
+          <span class="stats-team-name"><span :title="awayTeamName">{{ awayTeamName }}</span></span>
+          <template v-for="stat in statFields" :key="`away-${stat.key}`">
+            <span v-if="readOnly" class="stat-input stored-value">{{ statsForm.away[stat.key] === '' ? '-' : statsForm.away[stat.key] }}</span>
             <input
-              v-for="stat in statFields"
-              :key="`away-${stat.key}`"
+              v-else
               v-model.number="statsForm.away[stat.key]"
               class="stat-input"
               type="number"
@@ -397,51 +398,50 @@
               placeholder="-"
               :aria-label="`${awayTeamName} ${stat.label}`"
             />
-          </div>
+          </template>
         </div>
+      </div>
 
-        <div class="action-row">
-          <BaseButton
-            type="button"
-            variant="primary"
-            size="sm"
-            :disabled="isWorking('stats')"
-            @click="requestStatsSave"
-          >
-            {{ buttonLabel('stats', '스탯 저장') }}
-          </BaseButton>
-          <p class="stats-help">
-            점유율은 양 팀 모두 비워두거나, 두 값을 모두 입력해 합계가 100이 되도록 설정해 주세요.
-          </p>
-        </div>
-      </form>
-    </fieldset>
+      <div v-if="!readOnly" class="action-row">
+        <BaseButton
+          type="button"
+          variant="primary"
+          size="sm"
+          :disabled="isWorking('stats')"
+          @click="requestStatsSave"
+        >
+          {{ buttonLabel('stats', '스탯 저장') }}
+        </BaseButton>
+        <p class="stats-help">
+          점유율은 양 팀 모두 비워두거나, 두 값을 모두 입력해 합계가 100이 되도록 설정해 주세요.
+        </p>
+      </div>
+    </component>
+  </fieldset>
 
-    <BaseModal v-model="chatModalVisible" title="채팅 보기" size="lg" keyboard>
-      <ul class="modal-list">
-        <li v-for="chat in chats" :key="chat.id" class="chat-item">
-          <span class="chat-time">{{ chat.time }}</span>
-          <strong class="chat-user">{{ chat.user }}</strong>
-          <span class="chat-message">{{ chat.message }}</span>
-        </li>
-      </ul>
-      <template #footer>
-        <BaseButton variant="outline" autofocus @click="chatModalVisible = false">닫기</BaseButton>
-      </template>
-    </BaseModal>
+  <BaseModal v-if="!readOnly" v-model="chatModalVisible" title="채팅 보기" size="lg" keyboard>
+    <ul class="modal-list">
+      <li v-for="chat in chats" :key="chat.id" class="chat-item">
+        <span class="chat-time">{{ chat.time }}</span>
+        <strong class="chat-user">{{ chat.user }}</strong>
+        <span class="chat-message">{{ chat.message }}</span>
+      </li>
+    </ul>
+    <template #footer>
+      <BaseButton variant="outline" autofocus @click="chatModalVisible = false">닫기</BaseButton>
+    </template>
+  </BaseModal>
 
-    <AdminUnsavedChangesModal :action="pendingAction" :return-focus="pendingTrigger" @confirm="confirmDiscard" @cancel="cancelDiscard" />
-  </MatchBroadcastModal>
+  <AdminUnsavedChangesModal v-if="!readOnly" :action="pendingAction" :return-focus="pendingTrigger" @confirm="confirmDiscard" @cancel="cancelDiscard" />
 </template>
 
 <script setup>
 import { useAdminConfirm } from '@/composables/useAdminConfirm'
 import AdminUnsavedChangesModal from '@/components/admin/AdminUnsavedChangesModal.vue'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
-import MatchBroadcastModal from './components/MatchBroadcastModal.vue'
 import MatchCommentarySection from './components/MatchCommentarySection.vue'
 
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import {
   correctFootballClock,
@@ -459,11 +459,13 @@ import {
 
 const props = defineProps({
   match: { type: Object, default: null },
-  returnFocus: { type: Object, default: null },
+  readOnly: Boolean,
+  detail: { type: Object, default: null },
 })
 
 const emit = defineEmits(['close', 'match-updated'])
 
+const clockTitleId = useId()
 const statusOptions = ref([])
 const soccerClockStateOptions = ref([])
 
@@ -531,14 +533,20 @@ function closePanel(event) {
   if (confirmationPending.value || chatModalVisible.value || commentaryModalOpen.value) return
   return requestDiscard('close', () => emit('close'), event)
 }
-defineExpose({ requestSwitch: (work, event) => {
-  if (confirmationPending.value || chatModalVisible.value || commentaryModalOpen.value) return
-  return requestDiscard('switch', work, event)
-} })
+defineExpose({
+  panelBusy,
+  refreshing: computed(() => isWorking('refresh')),
+  closePanel,
+  refreshMatch,
+  openChatModal,
+  requestSwitch(work, event) {
+    if (confirmationPending.value || chatModalVisible.value || commentaryModalOpen.value) return
+    return requestDiscard('switch', work, event)
+  },
+})
 
 const homeTeamName = computed(() => props.match?.homeTeam?.name || '홈팀')
 const awayTeamName = computed(() => props.match?.awayTeam?.name || '원정팀')
-const matchLeague = computed(() => props.match?.leagueName || props.match?.leagueId || '-')
 const clockStatePreview = computed(() => {
   return soccerClockStateOptions.value.find((item) => item.value === timeForm.value.clockState)?.label || '선택된 문구 없음'
 })
@@ -606,14 +614,17 @@ onBeforeUnmount(() => {
   }
 })
 
-watch(
-  () => props.match?.id,
-  () => {
+if (props.readOnly) {
+  watch(() => props.detail, (detail) => {
+    if (detail) applyMatchDetail(detail)
+    else panelLoaded.value = false
+  }, { immediate: true })
+} else {
+  watch(() => props.match?.id, () => {
     resetPanelState()
     fetchMatchDetail('detail')
-  },
-  { immediate: true },
-)
+  }, { immediate: true })
+}
 
 function resetPanelState() {
   panelLoaded.value = false
@@ -780,6 +791,7 @@ function applyMatchDetail(detail = {}, preserveEdits = false, affectedGroups = [
   persisted.value = serverValues
   for (const key of dirtyGroups) editorGroups[key].set(clone(drafts[key]))
   panelLoaded.value = true
+  if (props.readOnly) return
 
   emit('match-updated', {
     matchId: props.match?.id,
@@ -812,6 +824,7 @@ function requestStatsSave(event) {
 }
 
 async function requestAction(action, event) {
+  if (props.readOnly) return
   if (panelBusy.value || pendingAction.value || confirmationPending.value) return
   const config = actionConfig(action)
   if (!config || !validateAction(action)) return
@@ -2182,6 +2195,16 @@ function makeMockChats() {
 .chat-message {
   color: #374151;
   font-size: 12px;
+}
+
+.panel-read-only .clock-editors {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.panel-read-only .stored-value {
+  display: grid;
+  align-content: center;
+  text-align: center;
 }
 
 @container match-broadcast (max-width: 960px) {
