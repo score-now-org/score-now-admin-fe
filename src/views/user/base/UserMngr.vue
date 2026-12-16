@@ -1,23 +1,24 @@
 <template>
-        <!-- Tabs -->
-        <div class="tab-bar">
-          <button
-            v-for="tab in tabs"
-            :key="tab"
-            class="tab-btn"
-            :class="{ active: activeTab === tab }"
-            @click="onTabChange(tab)" 
-            >
-            {{ tab }}
-          </button>
-        </div>
+  <div class="tab-bar" role="group" aria-label="회원 분류">
+    <button
+      v-for="tab in tabs"
+      :key="tab"
+      type="button"
+      class="tab-btn"
+      :aria-pressed="activeTab === tab"
+      @click="onTabChange(tab)"
+    >
+      {{ tab }}
+    </button>
+  </div>
 
-        <MemberSearchFilters v-model:filter="filter" @search="doSearch" @reset="resetFilter" />
+  <MemberSearchFilters v-model:filter="filter" @search="doSearch" @reset="resetFilter" />
 
-        <MemberTable :tab="activeTab" :users="users" :loading="loading" :error="error" :pagination="pagination"
-          @detail="openDetailModal" @action="openAction" @change-page="changePage" @change-page-size="changePageSize" />
+  <MemberTable :tab="activeTab" :users="users" :loading="loading" :error="error" :pagination="pagination"
+    @detail="openDetailModal" @action="openAction" @change-page="changePage" @change-page-size="changePageSize" />
   <UserDetailModal v-model="detailModal.visible" :userId="detailModal.userId" :initial-tab="detailModal.tab" />
-  <MemberActionModal v-model="actionModal.visible" :user-id="actionModal.userId" :action="actionModal.action" @completed="fetchUsers" />
+  <MemberActionModal v-model="actionModal.visible" :user-id="actionModal.userId" :action="actionModal.action"
+    :member-status="actionModal.status" @completed="fetchUsers" />
 </template>
 
 <script setup>
@@ -56,7 +57,7 @@ function openDetailModal(user, tab = 'basic') {
   detailModal.value = { visible: true, userId: user.memberId, tab };
 }
 function openAction(user, action) {
-  actionModal.value = { visible: true, userId: user.memberId, action };
+  actionModal.value = { visible: true, userId: user.memberId, status: user.status, action };
 }
 </script>
 
@@ -71,31 +72,36 @@ function openAction(user, action) {
 
 /* ── 탭 ── */
 .tab-bar {
-  background: #fff;
-  border-bottom: 1px solid #d1d5db;
+  background: var(--admin-color-surface);
+  border-bottom: 1px solid var(--admin-color-border);
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   padding: 8px 12px 0;
   gap: 4px;
 }
 .tab-btn {
   padding: 6px 16px;
-  font-size: 12px;
-  border: 1px solid #d1d5db;
+  font-size: var(--admin-font-size-description);
+  border: 1px solid var(--admin-color-border);
   border-bottom: none;
   border-radius: 4px 4px 0 0;
-  background: #f3f4f6;
-  color: #6b7280;
+  background: var(--admin-color-table-heading-surface);
+  color: var(--admin-color-text-label);
   cursor: pointer;
   transition: all 0.15s;
 }
 .tab-btn:hover {
-  background: #e5e7eb;
+  background: var(--admin-color-divider);
 }
-.tab-btn.active {
-  background: #2563eb;
-  color: #fff;
-  border-color: #2563eb;
+.tab-btn:focus-visible {
+  outline: 2px solid var(--admin-color-primary);
+  outline-offset: 2px;
+}
+.tab-btn[aria-pressed="true"] {
+  background: var(--admin-color-primary);
+  color: var(--admin-color-surface);
+  border-color: var(--admin-color-primary);
   font-weight: 600;
 }
 
