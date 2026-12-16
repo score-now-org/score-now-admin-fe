@@ -2,7 +2,7 @@
   <section class="work-section">
     <div class="section-head">
       <h4 class="section-title">중계 멘트</h4>
-      <div class="section-actions">
+      <div v-if="!readOnly" class="section-actions">
         <BaseButton
           variant="outline"
           size="sm"
@@ -46,61 +46,64 @@
       </p>
     </div>
 
-    <p v-if="currentRefreshError && !historyModalVisible" class="comment-error" role="alert">
-      {{ currentRefreshError }}
-      <BaseButton variant="outline" size="sm" :disabled="currentRefreshing" @click="refreshCurrentComment">최근 멘트 다시 조회</BaseButton>
-    </p>
+    <template v-if="!readOnly">
+      <p v-if="currentRefreshError && !historyModalVisible" class="comment-error" role="alert">
+        {{ currentRefreshError }}
+        <BaseButton variant="outline" size="sm" :disabled="currentRefreshing" @click="refreshCurrentComment">최근 멘트 다시 조회</BaseButton>
+      </p>
 
-    <div class="comment-box" :class="{ highlighted: form.highlight }">
-      <BaseTextarea
-        v-model="form.message"
-        class="comment-textarea"
-        placeholder="중계 멘트를 입력하세요."
-        aria-label="중계 멘트"
-        aria-required="true"
-        :aria-describedby="shortcutHintId"
-        @compositionstart="composing = true"
-        @compositionend="composing = false"
-        @keydown.enter="handleCommentaryEnter"
-        rows="2"
-      />
-      <div class="comment-tools">
-        <input ref="fileInput" type="file" :accept="imageTypes.join(',')" hidden @change="selectImage" />
-        <BaseButton
-          ref="photoButton"
-          type="button"
-          variant="outline"
-          size="sm"
-          :aria-describedby="imageHintId"
-          @click="fileInput?.click()"
-        >{{ attachment ? '사진 변경' : '사진 추가' }}</BaseButton>
-        <span :id="imageHintId" class="upload-summary">JPEG·PNG·WebP 한 장, 최대 5MiB</span>
+      <div class="comment-box" :class="{ highlighted: form.highlight }">
+        <BaseTextarea
+          v-model="form.message"
+          class="comment-textarea"
+          placeholder="중계 멘트를 입력하세요."
+          aria-label="중계 멘트"
+          aria-required="true"
+          :aria-describedby="shortcutHintId"
+          @compositionstart="composing = true"
+          @compositionend="composing = false"
+          @keydown.enter="handleCommentaryEnter"
+          rows="2"
+        />
+        <div class="comment-tools">
+          <input ref="fileInput" type="file" :accept="imageTypes.join(',')" hidden @change="selectImage" />
+          <BaseButton
+            ref="photoButton"
+            type="button"
+            variant="outline"
+            size="sm"
+            :aria-describedby="imageHintId"
+            @click="fileInput?.click()"
+          >{{ attachment ? '사진 변경' : '사진 추가' }}</BaseButton>
+          <span :id="imageHintId" class="upload-summary">JPEG·PNG·WebP 한 장, 최대 5MiB</span>
+        </div>
+        <div v-if="attachment" class="attachment-preview">
+          <img :key="attachment.url" :src="attachment.url" alt="첨부 이미지 미리보기" @error="invalidPreview" />
+          <span class="attachment-file">
+            <strong :title="attachment.file.name">{{ attachment.file.name }}</strong>
+            <span>{{ formatFileSize(attachment.file.size) }}</span>
+          </span>
+          <BaseButton type="button" variant="outline" size="sm" @click="removeSelectedImage">사진 제거</BaseButton>
+        </div>
       </div>
-      <div v-if="attachment" class="attachment-preview">
-        <img :key="attachment.url" :src="attachment.url" alt="첨부 이미지 미리보기" @error="invalidPreview" />
-        <span class="attachment-file">
-          <strong :title="attachment.file.name">{{ attachment.file.name }}</strong>
-          <span>{{ formatFileSize(attachment.file.size) }}</span>
-        </span>
-        <BaseButton type="button" variant="outline" size="sm" @click="removeSelectedImage">사진 제거</BaseButton>
+
+      <p v-if="imageError" class="comment-error" role="alert">{{ imageError }}</p>
+      <p v-if="saveError" class="comment-error" role="alert">{{ saveError }}</p>
+
+      <div class="action-row">
+        <BaseButton variant="primary" size="sm" :disabled="saving" @click="saveCommentary()">
+          {{ saving ? '저장 중…' : '멘트 저장' }}
+        </BaseButton>
+        <BaseButton variant="warn" size="sm" @click="notifyUnsupportedFeature('푸시 발송')">
+          멘트 저장 &amp; 푸시 발송
+        </BaseButton>
+        <p :id="shortcutHintId" class="comment-shortcut">Enter로 등록 · Shift+Enter로 줄바꿈</p>
       </div>
-    </div>
-
-    <p v-if="imageError" class="comment-error" role="alert">{{ imageError }}</p>
-    <p v-if="saveError" class="comment-error" role="alert">{{ saveError }}</p>
-
-    <div class="action-row">
-      <BaseButton variant="primary" size="sm" :disabled="saving" @click="saveCommentary()">
-        {{ saving ? '저장 중…' : '멘트 저장' }}
-      </BaseButton>
-      <BaseButton variant="warn" size="sm" @click="notifyUnsupportedFeature('푸시 발송')">
-        멘트 저장 &amp; 푸시 발송
-      </BaseButton>
-      <p :id="shortcutHintId" class="comment-shortcut">Enter로 등록 · Shift+Enter로 줄바꿈</p>
-    </div>
+    </template>
   </section>
 
   <BaseModal
+    v-if="!readOnly"
     v-model="historyModalVisible"
     title="중계글 모음"
     size="lg"
@@ -159,6 +162,7 @@
   </BaseModal>
 
   <AdminConfirmModal
+    v-if="!readOnly"
     :model-value="!!deleteTarget"
     title="중계글 삭제"
     message="선택한 중계글을 삭제할까요?"
@@ -180,6 +184,7 @@ const props = defineProps({
   matchId: { type: [Number, String], default: null },
   currentComment: { type: Object, default: null },
   loadCurrentComment: { type: Function, required: true },
+  readOnly: Boolean,
 })
 
 const emit = defineEmits(['current-change', 'dirty-change', 'busy-change', 'modal-change'])

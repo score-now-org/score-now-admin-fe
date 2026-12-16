@@ -1,4 +1,4 @@
-import client from './client';
+import client from './client.js';
 
 // 검색 옵션 조회 API
 export const getMatchSearchOptions = async () => {
@@ -20,6 +20,13 @@ export const getAdminMatchDetail = async (matchId) => {
 
   return response.data?.data ?? response.data;
 };
+
+export async function applyEventViewSnapshot(matchId, { eventId, snapshotId, capturedAt, rawResponse }) {
+  const response = await client.post(`/api/v1/admin/matches/${encodeURIComponent(matchId)}/detail/event-view-snapshots`, {
+    eventId, snapshotId, capturedAt, rawResponse,
+  });
+  return response.data?.data ?? response.data;
+}
 
 // 중계 패널 경기 예정 시각 업데이트 API
 export const updateAdminMatchScheduledStartAt = async (matchId, payload) => {

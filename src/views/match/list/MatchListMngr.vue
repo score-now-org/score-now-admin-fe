@@ -192,6 +192,7 @@
               <tr
                 v-for="match in visibleMatches"
                 :key="match.id"
+                :data-match-id="match.id"
                 class="match-row"
               >
               <td class="match-id">{{ match.id }}</td>
@@ -341,6 +342,15 @@
                   >
                     해외배당률
                   </BaseButton>
+                  <BaseButton
+                    v-if="snapshotReplayEnabled && isSnapshotReplayTarget(match)"
+                    variant="outline"
+                    size="sm"
+                    class="match-action-btn"
+                    @click="openSnapshotReplay(match, $event)"
+                  >
+                    스냅샷 재현
+                  </BaseButton>
                 </div>
               </td>
               </tr>
@@ -377,6 +387,15 @@
       @match-updated="applyMatchUpdate"
     />
 
+    <MatchSnapshotReplayModal
+      v-if="snapshotReplay"
+      :key="snapshotReplay.match.id"
+      :match="snapshotReplay.match"
+      :return-focus="snapshotReplay.trigger"
+      @close="closeSnapshotReplay"
+      @match-updated="applyMatchUpdate($event, { preserveStatusDraft: true })"
+    />
+
     <MatchLineupModal
       v-model="lineupModal.visible"
       :match="lineupModal.match"
@@ -400,7 +419,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import AdminFilterCard from '@/components/admin/AdminFilterCard.vue'
 import AdminListPage from '@/components/admin/AdminListPage.vue'
 import AdminTableCard from '@/components/admin/AdminTableCard.vue'
@@ -419,8 +438,13 @@ import MatchCreateModal from './modals/MatchCreateModal.vue'
 import MatchOverseasOddsModal from './modals/MatchOverseasOddsModal.vue'
 import MatchLineupModal from './modals/MatchLineupModal.vue'
 import MatchStadiumModal from './modals/MatchStadiumModal.vue'
-import MatchSoccerBroadcastPanel from './panels/MatchSoccerBroadcastPanel.vue'
-import MatchBaseballBroadcastPanel from './panels/MatchBaseballBroadcastPanel.vue'
+import MatchSnapshotReplayModal from './modals/MatchSnapshotReplayModal.vue'
+import MatchSoccerBroadcastPanel from './panels/MatchSoccerBroadcastModal.vue'
+import MatchBaseballBroadcastPanel from './panels/MatchBaseballBroadcastModal.vue'
+import { isSnapshotReplayTarget } from './snapshotReplayEligibility.js'
+
+const snapshotReplayEnabled = import.meta.env.VITE_ADMIN_SNAPSHOT_REPLAY_ENABLED === 'true'
+const snapshotReplay = ref(null)
 
 const fallbackSportOptions = [
   { value: '', label: '전체' },
@@ -1073,7 +1097,22 @@ function closeBroadcastPanel() {
   broadcastPanel.value = { visible: false, match: null }
 }
 
-function applyMatchUpdate({ matchId, patch = {} }) {
+function openSnapshotReplay(match, event) {
+  if (!snapshotReplayEnabled || !isSnapshotReplayTarget(match)) return
+  snapshotReplay.value = { match, trigger: event.currentTarget }
+}
+
+async function closeSnapshotReplay() {
+  if (!snapshotReplay.value) return
+  const { match, trigger } = snapshotReplay.value
+  snapshotReplay.value = null
+  await nextTick()
+  if (!trigger.isConnected || trigger.disabled) {
+    document.querySelector(`[data-match-id="${CSS.escape(match.id)}"] .detail-action-row button:not(:disabled)`)?.focus()
+  }
+}
+
+function applyMatchUpdate({ matchId, patch = {} }, { preserveStatusDraft = false } = {}) {
   const match = matches.value.find((item) => item.id === String(matchId))
   if (!match) return
 
@@ -1088,8 +1127,8 @@ function applyMatchUpdate({ matchId, patch = {} }) {
   }
 
   if (patch.status) {
+    if (!preserveStatusDraft || match.editStatus === match.status) match.editStatus = patch.status
     match.status = patch.status
-    match.editStatus = patch.status
   }
 
   if (patch.statusName) {

@@ -1,0 +1,36 @@
+<template>
+  <MatchBroadcastModal
+    :title="title"
+    :league="match?.leagueName || '-'"
+    :return-focus="returnFocus"
+    :busy="body?.panelBusy"
+    :refreshing="body?.refreshing"
+    @close="body?.closePanel($event)"
+    @refresh="body?.refreshMatch($event)"
+  >
+    <MatchBaseballBroadcastBody
+      ref="body"
+      :match="match"
+      @close="$emit('close')"
+      @match-updated="$emit('match-updated', $event)"
+    />
+  </MatchBroadcastModal>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import MatchBroadcastModal from './components/MatchBroadcastModal.vue'
+import MatchBaseballBroadcastBody from './MatchBaseballBroadcastPanel.vue'
+
+const props = defineProps({
+  match: { type: Object, default: null },
+  returnFocus: { type: Object, default: null },
+})
+
+defineEmits(['close', 'match-updated'])
+
+const body = ref(null)
+const title = computed(() => `${props.match?.awayTeam?.name || '원정팀'} vs ${props.match?.homeTeam?.name || '홈팀'}`)
+
+defineExpose({ requestSwitch: (work, event) => body.value?.requestSwitch(work, event) })
+</script>
