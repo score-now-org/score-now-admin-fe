@@ -31,6 +31,47 @@ test('search and tab filters are sent to the server before pagination', async ()
   assert.equal(sent.params.status, 'permanently_withdrawn')
 })
 
+test('banned members keep their own filter across search, paging and reset', async () => {
+  const page = useUserMngr()
+  assert.deepEqual(page.tabs, ['회원', '경고회원', '정지회원', '영구탈퇴회원', '탈퇴 회원'])
+  const expiry = '2026-12-23T14:00:00Z'
+  const requests = []
+  client.defaults.adapter = async config => {
+    requests.push(config.params)
+    return response(config, {
+      number: config.params.page, size: config.params.size, totalElements: 17, totalPages: 2,
+      content: [
+        { memberId: 7, status: 'BANNED', banExpiresAt: expiry },
+        { memberId: 8, status: 'BANNED', banExpiresAt: null },
+      ],
+    })
+  }
+  await page.onTabChange('경고회원')
+  assert.equal(requests.pop().minWarningCnt, 1)
+  page.filter.value.nickname = 'previous'
+  page.pagination.value.currentPage = 1
+  await page.onTabChange('정지회원')
+  assert.equal(page.users.value[0].status, 'banned')
+  assert.equal(page.users.value[0].banExpiresAt, expiry)
+  assert.equal(page.users.value[1].banExpiresAt, null)
+  assert.equal(page.pagination.value.totalElements, 17)
+
+  page.filter.value.nickname = 'fan'
+  await page.doSearch()
+  await page.changePage(1)
+  await page.resetFilter()
+  await page.changePageSize(30)
+  assert.deepEqual(requests, [
+    { status: 'banned', page: 0, size: 15 },
+    { status: 'banned', nickname: 'fan', page: 0, size: 15 },
+    { status: 'banned', nickname: 'fan', page: 1, size: 15 },
+    { status: 'banned', page: 0, size: 15 },
+    { status: 'banned', page: 0, size: 30 },
+  ])
+  await page.onTabChange('회원')
+  assert.deepEqual(requests.at(-1), { excludeWithdrawn: true, page: 0, size: 30 })
+})
+
 test('a slow old response cannot overwrite a newer search', async () => {
   const page = useUserMngr()
   const requests = []

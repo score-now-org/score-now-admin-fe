@@ -7,7 +7,6 @@ export function useUserMngr() {
   const error = ref(null);
   let latestRequest = 0;
 
-  const tabs = ['회원', '경고회원', '영구탈퇴회원', '탈퇴 회원'];
   const activeTab = ref('회원');
 
   const tabFilterMap = {
@@ -21,6 +20,10 @@ export function useUserMngr() {
       status: '',
       minWarningCnt: 1,
     },
+    '정지회원': {
+      status: 'banned',
+      minWarningCnt: 0,
+    },
     '영구탈퇴회원': {
       status: 'permanently_withdrawn',
       minWarningCnt: 0,
@@ -30,6 +33,8 @@ export function useUserMngr() {
       minWarningCnt: 0,
     },
   };
+
+  const tabs = Object.keys(tabFilterMap);
 
   const filter = ref({
     excludeWithdrawn: true,
@@ -92,6 +97,7 @@ export function useUserMngr() {
         warningCnt: u.warningCnt,
         warningReason: u.warningReason,
         warnedAt: u.warnedAt,
+        banExpiresAt: u.banExpiresAt,
         permanentlyWithdrawnAt: u.permanentlyWithdrawnAt,
         permanentWithdrawalReason: u.permanentWithdrawalReason,
         deletedAt: u.deletedAt,

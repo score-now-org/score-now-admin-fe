@@ -10,7 +10,8 @@
         <BaseInput id="member-edit-country" v-model="countryCode" maxlength="3" />
       </template>
       <template v-else>
-        <p>{{ title }} 처리하시겠습니까?</p>
+        <p v-if="restoringBan">이 회원의 이용 정지를 해제하시겠습니까?</p>
+        <p v-else>{{ title }} 처리하시겠습니까?</p>
         <template v-if="action === 'BAN'">
           <label for="member-ban-duration">정지 기간</label>
           <BaseSelect id="member-ban-duration" v-model="duration">
@@ -33,10 +34,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { applyMemberAction, getMemberDetail, updateMember } from '@/api/admin'
-const props = defineProps({ modelValue: Boolean, userId: Number, action: { type: String, default: '' } })
+const props = defineProps({ modelValue: Boolean, userId: Number, memberStatus: String, action: { type: String, default: '' } })
 const emit = defineEmits(['update:modelValue', 'completed'])
 const labels = { EDIT: '회원 정보 수정', WARN: '경고', BAN: '이용정지', PERMANENT_WITHDRAWAL: '영구탈퇴', RESTORE: '복구', DELETE_PROFILE_IMAGE: '프로필 사진 삭제' }
-const title = computed(() => labels[props.action] || '회원 처리')
+const restoringBan = computed(() => props.action === 'RESTORE' && props.memberStatus === 'banned')
+const title = computed(() => restoringBan.value ? '정지 해제' : labels[props.action] || '회원 처리')
 const name = ref(''), countryCode = ref(''), reason = ref(''), duration = ref(''), saving = ref(false), loading = ref(false), ready = ref(false), error = ref('')
 watch(() => [props.modelValue, props.userId, props.action], async ([open, id, action], _, onCleanup) => {
   if (!open || !id) return

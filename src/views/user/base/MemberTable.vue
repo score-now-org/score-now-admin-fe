@@ -17,7 +17,7 @@
         <tr v-for="user in (loading || error ? [] : users)" :key="user.memberId">
           <td>{{ user.memberId }}</td>
           <td><img v-if="user.profileImageUrl" class="profile-image" :src="user.profileImageUrl" alt="프로필 사진" /><span v-else>-</span></td>
-          <td class="social-id">{{ user.socialId || '-' }}</td><td>{{ user.nickname || '-' }}</td>
+          <td class="member-text">{{ user.socialId || '-' }}</td><td class="member-text">{{ user.nickname || '-' }}</td>
           <td><button class="link" @click="$emit('detail', user, 'warning')">{{ user.warningCnt ?? 0 }}</button></td>
           <td>{{ user.countryCode || '-' }}</td>
           <template v-if="tab === '회원'">
@@ -30,6 +30,11 @@
               <BaseButton variant="danger" size="sm" @click="$emit('action', user, 'PERMANENT_WITHDRAWAL')">영구탈퇴</BaseButton></td>
           </template>
           <template v-else-if="tab === '경고회원'"><td>{{ user.warningReason || '-' }}</td><td>{{ format(user.warnedAt) }}</td></template>
+          <template v-else-if="tab === '정지회원'">
+            <td>{{ formatBanExpiry(user.banExpiresAt) }}</td>
+            <td><BaseButton variant="outline" size="sm" @click="$emit('detail', user, 'security')">IP 확인</BaseButton></td>
+            <td><BaseButton v-if="user.status === 'banned'" variant="outline" size="sm" @click="$emit('action', user, 'RESTORE')">정지 해제</BaseButton></td>
+          </template>
           <template v-else-if="tab === '영구탈퇴회원'">
             <td title="팔로워 기능 미지원">-</td><td>{{ format(user.createdAt) }}</td><td>{{ user.permanentWithdrawalReason || '-' }}</td>
             <td>{{ format(user.permanentlyWithdrawnAt) }}</td><td><BaseButton variant="outline" size="sm" @click="$emit('detail', user, 'security')">IP 확인</BaseButton></td>
@@ -53,15 +58,28 @@ defineEmits(['detail', 'action', 'change-page', 'change-page-size'])
 const headings = computed(() => ['회원번호', '프로필사진', '아이디', '닉네임', '경고정보', '국가', ...({
   '회원': ['팔로워', '가입일', 'IP 확인', '정보 수정', '관리'],
   '경고회원': ['경고 사유', '경고일'],
+  '정지회원': ['정지 종료일', 'IP 확인', '관리'],
   '영구탈퇴회원': ['팔로워', '가입일', '영구탈퇴 사유', '영구탈퇴일', 'IP 확인', '복구'],
   '탈퇴 회원': ['팔로워', '탈퇴일', 'IP 확인'],
 }[props.tab] || [])])
 function format(value) { return value ? value.replace('T', ' ').slice(0, 19) : '-' }
+function formatBanExpiry(value) {
+  if (value == null) return '직접 해제할 때까지'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('ko-KR')
+}
 </script>
 <style scoped>
-.member-table { margin: 0 12px 12px; }
+.member-table {
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  margin: 0 12px 12px;
+}
+.member-table :deep(.table-toolbar) { flex-shrink: 0; }
+.member-table :deep(.table-scroll) { overflow: auto; }
 .profile-image { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
-.social-id { overflow-wrap: anywhere; }
+.member-text { overflow-wrap: anywhere; }
 .link { border: 0; background: transparent; color: var(--admin-color-primary); cursor: pointer; font: inherit; }
 .actions { min-width: 250px; }
 .actions :deep(button) { margin: 2px; }
