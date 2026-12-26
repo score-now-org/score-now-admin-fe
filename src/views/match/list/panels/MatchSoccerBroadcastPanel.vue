@@ -42,11 +42,12 @@
               <div>
                 <h4 class="section-title">경기 상태</h4>
               </div>
-              <BaseBadge :variant="statusBadgeVariant(timeForm.status)">
-                {{ statusLabel(timeForm.status) }}
+              <BaseBadge :variant="statusBadgeVariant(persistedMatchStatus)">
+                {{ statusLabel(persistedMatchStatus) }}
               </BaseBadge>
             </div>
 
+            <MatchResultNotice v-if="resultUnconfirmed" />
             <div v-if="!readOnly" class="status-editor">
               <label class="form-row">
                 <span class="form-label">변경할 경기 상태</span>
@@ -439,6 +440,8 @@
 import { useAdminConfirm } from '@/composables/useAdminConfirm'
 import AdminUnsavedChangesModal from '@/components/admin/AdminUnsavedChangesModal.vue'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
+import MatchResultNotice from './components/MatchResultNotice.vue'
+import { isMatchResultUnconfirmed } from './matchResult.js'
 import MatchCommentarySection from './components/MatchCommentarySection.vue'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
@@ -504,6 +507,7 @@ const commentarySection = ref(null)
 const commentaryDirty = ref(false)
 const commentaryBusy = ref(false)
 const commentaryModalOpen = ref(false)
+const resultUnconfirmed = ref(false)
 const detailError = ref('')
 const detailRequestId = ref(0)
 const clockNow = ref(Date.now())
@@ -627,6 +631,7 @@ if (props.readOnly) {
 }
 
 function resetPanelState() {
+  resultUnconfirmed.value = false
   panelLoaded.value = false
   persisted.value = {}
   cancelDiscard()
@@ -724,7 +729,10 @@ async function fetchMatchDetail(loadingKey = 'detail', showAlert = false, preser
     if (requestId !== detailRequestId.value) return
 
     console.error('중계 패널 상세 조회에 실패했습니다.', error)
-    detailError.value = '중계 상세 정보를 불러오지 못했습니다.'
+    if (preserveEdits) resultUnconfirmed.value = false
+    detailError.value = preserveEdits
+      ? '저장은 완료했지만 최신 경기 정보를 불러오지 못했습니다. 새로고침해 주세요.'
+      : '중계 상세 정보를 불러오지 못했습니다.'
     if (showAlert) {
       alert(extractApiErrorMessage(error, '중계 상세 정보를 불러오지 못했습니다.'))
     }
@@ -768,6 +776,7 @@ function applyMatchDetail(detail = {}, preserveEdits = false, affectedGroups = [
     extraTime: nextExtraTime,
   }
   persistedMatchStatus.value = nextStatus
+  resultUnconfirmed.value = isMatchResultUnconfirmed(detail)
 
   footballClock.value = nextFootballClock
   clockCorrectionForm.value = correctionFormFromSeconds(nextFootballClock.phaseElapsedSeconds)

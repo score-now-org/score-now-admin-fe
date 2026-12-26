@@ -52,6 +52,7 @@
             </div>
             <BaseBadge :variant="savedProgress.statusCode === 'IN_PLAY' ? 'green' : 'gray'">{{ statusLabel(savedProgress.statusCode) }}</BaseBadge>
           </div>
+          <MatchResultNotice v-if="resultUnconfirmed" />
           <div v-if="!readOnly" class="status-editor">
             <label class="field">
               <span>변경할 경기 상태</span>
@@ -312,6 +313,8 @@
 import { useAdminConfirm } from '@/composables/useAdminConfirm'
 import AdminUnsavedChangesModal from '@/components/admin/AdminUnsavedChangesModal.vue'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
+import MatchResultNotice from './components/MatchResultNotice.vue'
+import { isMatchResultUnconfirmed } from './matchResult.js'
 import MatchCommentarySection from './components/MatchCommentarySection.vue'
 
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
@@ -384,6 +387,7 @@ const detailedBroadcastEnabled = ref(false)
 const detailsReady = ref(false)
 const loaded = ref(false)
 const busy = ref('')
+const resultUnconfirmed = ref(false)
 const feedback = ref('')
 const errorMessage = ref('')
 const persisted = ref({})
@@ -539,6 +543,7 @@ async function run(key, work) {
 }
 
 function applyFullDetail(response) {
+  resultUnconfirmed.value = isMatchResultUnconfirmed(response)
   statuses.value = response.statusOptions ?? []
   halfInningOptions.value = response.halfInningOptions ?? []
   const data = createBaseballForm(response)
@@ -635,6 +640,18 @@ async function saveSchedule(event) {
     feedback.value = '경기 예정 시각을 저장했습니다.'
   })
 }
+// 전체 폼을 다시 적용하면 다른 섹션에서 작성 중인 값이 사라진다.
+async function refreshResultAfterSave(matchId, isCurrent) {
+  try {
+    const detail = await getBaseballMatchDetail(matchId)
+    if (isCurrent()) resultUnconfirmed.value = isMatchResultUnconfirmed(detail)
+  } catch {
+    if (!isCurrent()) return
+    resultUnconfirmed.value = false
+    errorMessage.value = '저장은 완료했지만 최신 경기 결과를 확인하지 못했습니다. 새로고침해 주세요.'
+  }
+}
+
 async function saveStatus() {
   await run('status', async (matchId, isCurrent) => {
     const status = progress.value.statusCode
@@ -645,6 +662,7 @@ async function saveStatus() {
     persisted.value.progress.statusCode = status
     publishPatch({ status, statusName: statusLabel(status) })
     feedback.value = '경기 상태를 저장했습니다.'
+    await refreshResultAfterSave(matchId, isCurrent)
   })
 }
 async function saveProgress() {
@@ -673,6 +691,7 @@ async function saveScores() {
     savedTotals.value = { homeScore: total('home', value), awayScore: total('away', value) }
     publishPatch({ homeScore: savedTotals.value.homeScore, awayScore: savedTotals.value.awayScore })
     feedback.value = '이닝별 점수를 저장했습니다.'
+    await refreshResultAfterSave(matchId, isCurrent)
   })
 }
 function saveField(key, field, api, payload) {
@@ -731,6 +750,7 @@ if (props.readOnly) {
 } else {
   watch(() => props.match?.id, () => {
     generation += 1
+    resultUnconfirmed.value = false
     busy.value = ''
     loaded.value = false
     detailsReady.value = false
